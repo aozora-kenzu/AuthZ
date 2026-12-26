@@ -1,0 +1,23 @@
+# Build outputs
+dist/
+bin/
+obj/
+.vs/
+
+# Portable runtime data & secrets
+data/
+*.db
+*.authz
+.env
+settings.json
+
+# Planning & temporary release notes
+PLAN.md
+REVIEW.md
+RELEASE_NOTES.md
+
+# OS / Editor
+Thumbs.db
+.DS_Store
+*.user
+*.suo

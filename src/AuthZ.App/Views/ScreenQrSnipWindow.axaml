@@ -1,0 +1,87 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="AuthZ.App.Views.ScreenQrSnipWindow"
+        Title="AuthZ Screen QR Selector"
+        WindowDecorations="None"
+        Topmost="True"
+        ShowInTaskbar="False"
+        CanResize="False"
+        WindowStartupLocation="Manual"
+        Background="#0d1117"
+        Cursor="Cross">
+
+  <Grid x:Name="RootGrid">
+    <!-- Frozen desktop slice for this monitor -->
+    <Image x:Name="ScreenshotImage"
+           Stretch="Fill"
+           IsHitTestVisible="False" />
+
+    <!-- Interactive overlay canvas with dark scrim cutout around selection -->
+    <Canvas x:Name="OverlayCanvas"
+            Background="Transparent"
+            PointerPressed="OverlayCanvas_PointerPressed"
+            PointerMoved="OverlayCanvas_PointerMoved"
+            PointerReleased="OverlayCanvas_PointerReleased">
+
+      <!-- Full scrim when not dragging -->
+      <Border x:Name="FullScrim"
+              Background="#70000000"
+              IsHitTestVisible="False" />
+
+      <!-- 4-part scrim when dragging so selected QR stays 100% bright & clear -->
+      <Border x:Name="TopScrim" Background="#78000000" IsVisible="False" IsHitTestVisible="False" />
+      <Border x:Name="BottomScrim" Background="#78000000" IsVisible="False" IsHitTestVisible="False" />
+      <Border x:Name="LeftScrim" Background="#78000000" IsVisible="False" IsHitTestVisible="False" />
+      <Border x:Name="RightScrim" Background="#78000000" IsVisible="False" IsHitTestVisible="False" />
+
+      <!-- Crisp GitHub Blue selection frame -->
+      <Border x:Name="SelectionFrame"
+              IsVisible="False"
+              IsHitTestVisible="False"
+              BorderBrush="#58a6ff"
+              BorderThickness="2"
+              Background="Transparent" />
+
+      <!-- Live physical pixel dimensions pill -->
+      <Border x:Name="SizeBadge"
+              IsVisible="False"
+              IsHitTestVisible="False"
+              Background="#e6161b22"
+              BorderBrush="#58a6ff"
+              BorderThickness="1"
+              CornerRadius="4"
+              Padding="7,3">
+        <TextBlock x:Name="SizeBadgeText"
+                   FontSize="11"
+                   FontWeight="SemiBold"
+                   Foreground="#58a6ff" />
+      </Border>
+    </Canvas>
+
+    <!-- Floating Zed/GitHub Dark instruction bar at top center -->
+    <Border x:Name="HintBar"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Top"
+            Margin="0,18,0,0"
+            Background="#f0161b22"
+            BorderBrush="#30363d"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="14,8"
+            Cursor="Arrow">
+      <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+        <Border Width="8" Height="8" CornerRadius="4" Background="#58a6ff" VerticalAlignment="Center" />
+        <TextBlock x:Name="HintText"
+                   Text="Drag around the QR code to scan  ·  Right-click or Esc to cancel"
+                   FontSize="12"
+                   Foreground="#e6edf3"
+                   VerticalAlignment="Center" />
+        <Button Content="Cancel"
+                Click="CancelButton_Click"
+                Classes="gh-btn"
+                Padding="10,4"
+                FontSize="11.5" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

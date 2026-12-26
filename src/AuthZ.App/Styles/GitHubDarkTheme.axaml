@@ -1,0 +1,331 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <Styles.Resources>
+    <!-- Palet Ketat GitHub Dark -->
+    <Color x:Key="GhBgMainColor">#0d1117</Color>
+    <Color x:Key="GhBgPanelColor">#161b22</Color>
+    <Color x:Key="GhBgDarkColor">#010409</Color>
+    <Color x:Key="GhBgHoverColor">#1f2630</Color>
+    <Color x:Key="GhBorderMainColor">#30363d</Color>
+    <Color x:Key="GhBorderMutedColor">#21262d</Color>
+    <Color x:Key="GhTextPrimaryColor">#e6edf3</Color>
+    <Color x:Key="GhTextSecondaryColor">#8b949e</Color>
+    <Color x:Key="GhTextMutedColor">#7d8590</Color>
+
+    <Color x:Key="GhBlueColor">#58a6ff</Color>
+    <Color x:Key="GhBlueStrongColor">#2f81f7</Color>
+    <Color x:Key="GhGreenColor">#3fb950</Color>
+    <Color x:Key="GhRedColor">#f85149</Color>
+    <Color x:Key="GhOrangeColor">#d29922</Color>
+    <Color x:Key="GhPurpleColor">#bc8cff</Color>
+    <Color x:Key="GhYellowColor">#e3b341</Color>
+
+    <SolidColorBrush x:Key="GhBgMain" Color="{StaticResource GhBgMainColor}" />
+    <SolidColorBrush x:Key="GhBgPanel" Color="{StaticResource GhBgPanelColor}" />
+    <SolidColorBrush x:Key="GhBgDark" Color="{StaticResource GhBgDarkColor}" />
+    <SolidColorBrush x:Key="GhBgHover" Color="{StaticResource GhBgHoverColor}" />
+    <SolidColorBrush x:Key="GhBorderMain" Color="{StaticResource GhBorderMainColor}" />
+    <SolidColorBrush x:Key="GhBorderMuted" Color="{StaticResource GhBorderMutedColor}" />
+    <SolidColorBrush x:Key="GhTextPrimary" Color="{StaticResource GhTextPrimaryColor}" />
+    <SolidColorBrush x:Key="GhTextSecondary" Color="{StaticResource GhTextSecondaryColor}" />
+    <SolidColorBrush x:Key="GhTextMuted" Color="{StaticResource GhTextMutedColor}" />
+
+    <SolidColorBrush x:Key="GhBlue" Color="{StaticResource GhBlueColor}" />
+    <SolidColorBrush x:Key="GhBlueStrong" Color="{StaticResource GhBlueStrongColor}" />
+    <SolidColorBrush x:Key="GhGreen" Color="{StaticResource GhGreenColor}" />
+    <SolidColorBrush x:Key="GhRed" Color="{StaticResource GhRedColor}" />
+    <SolidColorBrush x:Key="GhOrange" Color="{StaticResource GhOrangeColor}" />
+    <SolidColorBrush x:Key="GhPurple" Color="{StaticResource GhPurpleColor}" />
+    <SolidColorBrush x:Key="GhYellow" Color="{StaticResource GhYellowColor}" />
+  </Styles.Resources>
+
+  <!-- Font tunggal IoskeleyMono untuk seluruh elemen UI -->
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{StaticResource GhBgMain}" />
+    <Setter Property="Foreground" Value="{StaticResource GhTextPrimary}" />
+    <Setter Property="FontFamily" Value="{StaticResource AppMonoFont}" />
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+
+  <Style Selector="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource AppMonoFont}" />
+  </Style>
+
+  <Style Selector="TextBox">
+    <Setter Property="FontFamily" Value="{StaticResource AppMonoFont}" />
+    <Setter Property="Background" Value="{StaticResource GhBgDark}" />
+    <Setter Property="Foreground" Value="{StaticResource GhTextPrimary}" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBorderMain}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="CaretBrush" Value="{StaticResource GhBlue}" />
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{StaticResource GhBlue}" />
+    <Setter Property="Background" Value="{StaticResource GhBgDark}" />
+  </Style>
+  <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{StaticResource GhBlue}" />
+    <Setter Property="Background" Value="{StaticResource GhBgDark}" />
+  </Style>
+
+  <Style Selector="ComboBox">
+    <Setter Property="FontFamily" Value="{StaticResource AppMonoFont}" />
+    <Setter Property="Background" Value="{StaticResource GhBgDark}" />
+    <Setter Property="Foreground" Value="{StaticResource GhTextPrimary}" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBorderMain}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+
+  <!-- Tombol sekunder default bergaya GitHub Dark -->
+  <Style Selector="Button.gh-btn">
+    <Setter Property="FontFamily" Value="{StaticResource AppMonoFont}" />
+    <Setter Property="Background" Value="{StaticResource GhBgPanel}" />
+    <Setter Property="Foreground" Value="{StaticResource GhTextPrimary}" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBorderMain}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="11,6" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.gh-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource GhBgHover}" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBlue}" />
+  </Style>
+
+  <!-- Tombol primary biru (#2f81f7) -->
+  <Style Selector="Button.gh-primary">
+    <Setter Property="FontFamily" Value="{StaticResource AppMonoFont}" />
+    <Setter Property="Background" Value="{StaticResource GhBlueStrong}" />
+    <Setter Property="Foreground" Value="#ffffff" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBlue}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="12,6" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.gh-primary:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource GhBlue}" />
+  </Style>
+
+  <!-- Tombol aksi sukses hijau -->
+  <Style Selector="Button.gh-success">
+    <Setter Property="FontFamily" Value="{StaticResource AppMonoFont}" />
+    <Setter Property="Background" Value="#1f472a" />
+    <Setter Property="Foreground" Value="{StaticResource GhGreen}" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhGreen}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="12,6" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.gh-success:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#275835" />
+  </Style>
+
+  <!-- Tombol destruktif merah -->
+  <Style Selector="Button.gh-danger">
+    <Setter Property="FontFamily" Value="{StaticResource AppMonoFont}" />
+    <Setter Property="Background" Value="#3b191c" />
+    <Setter Property="Foreground" Value="{StaticResource GhRed}" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhRed}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="12,6" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.gh-danger:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#522126" />
+  </Style>
+
+  <!-- Tombol icon-only transparan (toolbar & kartu) -->
+  <Style Selector="Button.gh-icon">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="6" />
+    <Setter Property="MinWidth" Value="28" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.gh-icon:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource GhBgHover}" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBorderMain}" />
+  </Style>
+  <Style Selector="Button.gh-icon:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="#262e3a" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBlue}" />
+  </Style>
+  <Style Selector="Button.gh-icon:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+
+  <!-- Tombol teks kode OTP transparan tanpa background abu-abu FluentTheme -->
+  <Style Selector="Button.otp-code-btn">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.otp-code-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.otp-code-btn:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Opacity" Value="0.82" />
+  </Style>
+  <Style Selector="Button.otp-code-btn:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+
+  <!-- Tombol titlebar window control -->
+  <Style Selector="Button.win-ctrl">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Width" Value="42" />
+    <Setter Property="Height" Value="36" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.win-ctrl:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource GhBgHover}" />
+  </Style>
+  <Style Selector="Button.win-close:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource GhRed}" />
+  </Style>
+
+  <!-- Tab bar gaya Zed.dev di titlebar -->
+  <Style Selector="Button.zed-tab">
+    <Setter Property="FontFamily" Value="{StaticResource AppMonoFont}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource GhTextSecondary}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0,0,0,2" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.zed-tab:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource GhBgHover}" />
+    <Setter Property="Foreground" Value="{StaticResource GhTextPrimary}" />
+  </Style>
+  <Style Selector="Button.zed-tab.active">
+    <Setter Property="Background" Value="{StaticResource GhBgMain}" />
+    <Setter Property="Foreground" Value="{StaticResource GhTextPrimary}" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBlue}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <!-- Item sidebar grup -->
+  <Style Selector="Button.sidebar-item">
+    <Setter Property="FontFamily" Value="{StaticResource AppMonoFont}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource GhTextSecondary}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.sidebar-item:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource GhBgHover}" />
+    <Setter Property="Foreground" Value="{StaticResource GhTextPrimary}" />
+  </Style>
+  <Style Selector="Button.sidebar-item.selected">
+    <Setter Property="Background" Value="#172334" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBlue}" />
+    <Setter Property="Foreground" Value="{StaticResource GhTextPrimary}" />
+  </Style>
+
+  <!-- Kartu konten GitHub Dark -->
+  <Style Selector="Border.gh-card">
+    <Setter Property="Background" Value="{StaticResource GhBgPanel}" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBorderMain}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="16" />
+  </Style>
+
+  <!-- Kartu akun OTP -->
+  <Style Selector="Border.otp-card">
+    <Setter Property="Background" Value="{StaticResource GhBgPanel}" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBorderMain}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="14" />
+  </Style>
+  <Style Selector="Border.otp-card:pointerover">
+    <Setter Property="BorderBrush" Value="{StaticResource GhBlue}" />
+    <Setter Property="Background" Value="#1a2029" />
+  </Style>
+
+  <!-- Link tanpa garis bawah untuk dialog About -->
+  <Style Selector="Button.gh-link">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Foreground" Value="{StaticResource GhBlue}" />
+    <Setter Property="FontFamily" Value="{StaticResource AppMonoFont}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.gh-link:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="#79c0ff" />
+  </Style>
+  <Style Selector="Button.gh-link:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource GhBlue}" />
+  </Style>
+  <Style Selector="Button.gh-link:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Opacity" Value="0.5" />
+  </Style>
+
+  <!-- ToolTip bergaya GitHub Dark -->
+  <Style Selector="ToolTip">
+    <Setter Property="Background" Value="{StaticResource GhBgDark}" />
+    <Setter Property="Foreground" Value="{StaticResource GhTextPrimary}" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBorderMain}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="FontFamily" Value="{StaticResource AppMonoFont}" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Padding" Value="8,5" />
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+
+  <!-- ToggleSwitch compact GitHub Dark -->
+  <Style Selector="ToggleSwitch">
+    <Setter Property="FontFamily" Value="{StaticResource AppMonoFont}" />
+    <Setter Property="OnContent" Value="" />
+    <Setter Property="OffContent" Value="" />
+  </Style>
+
+</Styles>

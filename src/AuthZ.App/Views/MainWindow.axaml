@@ -1,0 +1,1344 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:AuthZ.App.ViewModels"
+        xmlns:ctrl="using:AuthZ.App.Controls"
+        x:Class="AuthZ.App.Views.MainWindow"
+        Title="AuthZ — Portable Authenticator"
+        Icon="avares://AuthZ/Assets/icon.ico"
+        Width="1120"
+        Height="740"
+        MinWidth="860"
+        MinHeight="560"
+        WindowDecorations="BorderOnly"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="-1"
+        Background="{StaticResource GhBgMain}"
+        WindowStartupLocation="CenterScreen">
+
+  <Grid>
+    <!-- Kerangka Utama Zed.dev-style -->
+    <Grid RowDefinitions="38,*,Auto">
+
+      <!-- 1. CUSTOM FRAMELESS TITLEBAR + WORKSPACE TABS -->
+      <Border Grid.Row="0"
+              Background="{StaticResource GhBgPanel}"
+              BorderBrush="{StaticResource GhBorderMain}"
+              BorderThickness="0,0,0,1"
+              PointerPressed="TitleBar_PointerPressed"
+              DoubleTapped="TitleBar_DoubleTapped">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+          <!-- Brand + Sidebar toggle -->
+          <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8" Margin="10,0,8,0">
+            <Button Classes="gh-icon"
+                    Command="{Binding ToggleSidebarCommand}"
+                    ToolTip.Tip="Toggle Sidebar"
+                    Width="28" Height="28">
+              <ctrl:SvgIcon IconName="sidebar-left" Width="15" Height="15" Foreground="{StaticResource GhTextSecondary}" />
+            </Button>
+            <Image Source="avares://AuthZ/Assets/appicon.png" Width="20" Height="20" VerticalAlignment="Center" />
+            <TextBlock Text="AuthZ" FontWeight="Bold" FontSize="13" Foreground="{StaticResource GhTextPrimary}" VerticalAlignment="Center" />
+            <Border Background="#172334" BorderBrush="{StaticResource GhBlue}" BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+              <TextBlock Text="{Binding VersionBadge}" FontSize="10.5" Foreground="{StaticResource GhBlue}" />
+            </Border>
+          </StackPanel>
+
+          <!-- Workspace Tabs -->
+          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Stretch" Margin="8,0,0,0">
+            <Button Classes="zed-tab" Classes.active="{Binding IsVaultTabActive}"
+                    Command="{Binding SelectTabCommand}" CommandParameter="0">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ctrl:SvgIcon IconName="shield-key" Width="14" Height="14" Foreground="{StaticResource GhBlue}" />
+                <TextBlock Text="Vault" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="zed-tab" Classes.active="{Binding IsImportTabActive}"
+                    Command="{Binding SelectTabCommand}" CommandParameter="1">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ctrl:SvgIcon IconName="qr-code-scan" Width="14" Height="14" Foreground="{StaticResource GhGreen}" />
+                <TextBlock Text="Import &amp; Backup" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="zed-tab" Classes.active="{Binding IsSettingsTabActive}"
+                    Command="{Binding SelectTabCommand}" CommandParameter="2">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ctrl:SvgIcon IconName="settings-02" Width="14" Height="14" Foreground="{StaticResource GhPurple}" />
+                <TextBlock Text="Security &amp; Settings" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+
+          <!-- Drag spacer -->
+          <Border Grid.Column="2" Background="Transparent" />
+
+          <!-- Right Quick Actions + Window Controls -->
+          <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Spacing="2">
+            <!-- Clipboard auto-clear pill -->
+            <Border IsVisible="{Binding HasClipboardCountdown}"
+                    Background="#1f472a" BorderBrush="{StaticResource GhGreen}" BorderThickness="1"
+                    CornerRadius="4" Padding="7,2" Margin="0,0,6,0" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <ctrl:SvgIcon IconName="timer-01" Width="12" Height="12" Foreground="{StaticResource GhGreen}" />
+                <TextBlock Text="{Binding ClipboardStatusText}" FontSize="11" Foreground="{StaticResource GhGreen}" />
+              </StackPanel>
+            </Border>
+
+            <Button Classes="gh-icon" Command="{Binding TogglePrivacyModeCommand}"
+                    ToolTip.Tip="Toggle Privacy Mode (Ctrl+P)" Margin="2,0">
+              <Grid>
+                <ctrl:SvgIcon IconName="view-off" Width="15" Height="15" Foreground="{StaticResource GhYellow}"
+                              IsVisible="{Binding PrivacyMode}" />
+                <ctrl:SvgIcon IconName="view" Width="15" Height="15" Foreground="{StaticResource GhTextSecondary}"
+                              IsVisible="{Binding !PrivacyMode}" />
+              </Grid>
+            </Button>
+
+            <Button Classes="gh-icon" Command="{Binding LockVaultCommand}"
+                    IsVisible="{Binding IsMasterLockEnabled}"
+                    ToolTip.Tip="Lock Vault (Ctrl+L)" Margin="2,0">
+              <ctrl:SvgIcon IconName="lock-password" Width="15" Height="15" Foreground="{StaticResource GhOrange}" />
+            </Button>
+
+            <Button Classes="gh-icon" Command="{Binding ToggleLogsPanelCommand}"
+                    ToolTip.Tip="Toggle Live Logs Panel" Margin="2,0">
+              <ctrl:SvgIcon IconName="terminal" Width="15" Height="15" Foreground="{StaticResource GhTextSecondary}" />
+            </Button>
+
+            <Button Classes="gh-icon" Command="{Binding OpenAboutModalCommand}"
+                    ToolTip.Tip="About &amp; Updates" Margin="2,0,6,0">
+              <ctrl:SvgIcon IconName="information-circle" Width="15" Height="15" Foreground="{StaticResource GhBlue}" />
+            </Button>
+
+            <Border Width="1" Height="18" Background="{StaticResource GhBorderMain}" Margin="2,0" />
+
+            <!-- Min / Max / Close -->
+            <Button Classes="win-ctrl" Click="Minimize_Click" ToolTip.Tip="Minimize">
+              <ctrl:SvgIcon IconName="minus-sign" Width="13" Height="13" Foreground="{StaticResource GhTextSecondary}" />
+            </Button>
+            <Button Classes="win-ctrl" Click="MaximizeRestore_Click" ToolTip.Tip="Maximize / Restore">
+              <ctrl:SvgIcon IconName="square" Width="12" Height="12" Foreground="{StaticResource GhTextSecondary}" />
+            </Button>
+            <Button Classes="win-ctrl win-close" Click="Close_Click" ToolTip.Tip="Close">
+              <ctrl:SvgIcon IconName="cancel-01" Width="13" Height="13" Foreground="{StaticResource GhTextPrimary}" />
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- 2. MAIN WORKSPACE AREA (SIDEBAR + CONTENT) -->
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
+
+        <!-- Left Sidebar -->
+        <Border Grid.Column="0"
+                IsVisible="{Binding IsSidebarVisible}"
+                Width="236"
+                Background="{StaticResource GhBgPanel}"
+                BorderBrush="{StaticResource GhBorderMain}"
+                BorderThickness="0,0,1,0"
+                Padding="12">
+          <Grid RowDefinitions="Auto,Auto,*,Auto">
+            <!-- Primary CTA buttons -->
+            <StackPanel Grid.Row="0" Spacing="8" Margin="0,0,0,14">
+              <Button Classes="gh-primary"
+                      Command="{Binding OpenAddAccountModalCommand}"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <ctrl:SvgIcon IconName="add-01" Width="14" Height="14" Foreground="#ffffff" />
+                  <TextBlock Text="Add Account" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                <Button Grid.Column="0" Classes="gh-btn"
+                        Command="{Binding ScanQrFromScreenCommand}"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center"
+                        Padding="6,6">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <ctrl:SvgIcon IconName="computer" Width="13" Height="13" Foreground="{StaticResource GhBlue}" />
+                    <TextBlock Text="Screen QR" FontSize="11.5" />
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="1" Classes="gh-btn"
+                        Command="{Binding ScanQrFromClipboardCommand}"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center"
+                        Padding="6,6">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <ctrl:SvgIcon IconName="clipboard" Width="13" Height="13" Foreground="{StaticResource GhGreen}" />
+                    <TextBlock Text="Paste QR" FontSize="11.5" />
+                  </StackPanel>
+                </Button>
+              </Grid>
+            </StackPanel>
+
+            <TextBlock Grid.Row="1" Text="COLLECTIONS" FontSize="10.5" FontWeight="SemiBold"
+                       Foreground="{StaticResource GhTextMuted}" Margin="4,0,0,6" />
+
+            <!-- Group Filter List -->
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+              <ItemsControl ItemsSource="{Binding GroupFilters}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:GroupFilterItem">
+                    <Button Classes="sidebar-item" Classes.selected="{Binding IsSelected}"
+                            Margin="0,0,0,3"
+                            Command="{Binding $parent[Window].DataContext.SelectGroupCommand}"
+                            CommandParameter="{Binding}">
+                      <Grid ColumnDefinitions="Auto,*,Auto">
+                        <ctrl:SvgIcon Grid.Column="0" IconName="{Binding IconName}" Width="14" Height="14"
+                                      Foreground="{Binding IconBrush}" Margin="0,0,8,0" />
+                        <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontSize="12"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <Border Grid.Column="2" Background="{StaticResource GhBgDark}"
+                                BorderBrush="{StaticResource GhBorderMuted}" BorderThickness="1"
+                                CornerRadius="10" Padding="6,1" Margin="6,0,0,0">
+                          <TextBlock Text="{Binding Count}" FontSize="10.5" Foreground="{StaticResource GhTextSecondary}" />
+                        </Border>
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Sidebar Footer Security Status -->
+            <Border Grid.Row="3" Background="{StaticResource GhBgDark}"
+                    BorderBrush="{StaticResource GhBorderMuted}" BorderThickness="1"
+                    CornerRadius="6" Padding="10" Margin="0,12,0,0">
+              <StackPanel Spacing="6">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ctrl:SvgIcon IconName="shield-check" Width="14" Height="14" Foreground="{StaticResource GhGreen}" />
+                  <TextBlock Text="Portable Vault Active" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource GhTextPrimary}" />
+                </StackPanel>
+                <TextBlock Text="{Binding VaultProtectionLabel}" FontSize="10.5" Foreground="{StaticResource GhTextSecondary}" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,0">
+                  <Button Classes="gh-link" Command="{Binding OpenExternalUrlCommand}" CommandParameter="{x:Static vm:MainWindowViewModel.DonateUrl}">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <ctrl:SvgIcon IconName="favourite" Width="12" Height="12" Foreground="{StaticResource GhGreen}" />
+                      <TextBlock Text="Donate" FontSize="11" Foreground="{StaticResource GhGreen}" />
+                    </StackPanel>
+                  </Button>
+                  <TextBlock Text="·" Foreground="{StaticResource GhTextMuted}" FontSize="11" />
+                  <Button Classes="gh-link" Command="{Binding OpenAboutModalCommand}">
+                    <TextBlock Text="About AuthZ" FontSize="11" Foreground="{StaticResource GhBlue}" />
+                  </Button>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </Grid>
+        </Border>
+
+        <!-- Main Tab Content -->
+        <Grid Grid.Column="1" Background="{StaticResource GhBgMain}">
+
+          <!-- TAB 0: VAULT -->
+          <Grid IsVisible="{Binding IsVaultTabActive}" RowDefinitions="Auto,*">
+            <!-- Vault Toolbar -->
+            <Border Grid.Row="0" Background="{StaticResource GhBgMain}"
+                    BorderBrush="{StaticResource GhBorderMuted}" BorderThickness="0,0,0,1"
+                    Padding="16,12">
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <!-- Search Input -->
+                <Grid Grid.Column="0" MaxWidth="480" HorizontalAlignment="Stretch">
+                  <TextBox x:Name="SearchBox"
+                           Text="{Binding SearchQuery}"
+                           PlaceholderText="Search accounts, groups, notes... (Ctrl+F)"
+                           Padding="32,7,10,7" />
+                  <ctrl:SvgIcon IconName="search-01" Width="14" Height="14"
+                                Foreground="{StaticResource GhTextMuted}"
+                                HorizontalAlignment="Left" VerticalAlignment="Center"
+                                Margin="10,0,0,0" IsHitTestVisible="False" />
+                </Grid>
+
+                <!-- Sort selector -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="12,0">
+                  <ctrl:SvgIcon IconName="sorting-01" Width="14" Height="14" Foreground="{StaticResource GhTextSecondary}" />
+                  <ComboBox ItemsSource="{Binding SortOptions}"
+                            SelectedIndex="{Binding SelectedSortIndex}"
+                            Width="168" />
+                </StackPanel>
+
+                <!-- Compact & Image Scan Quick Actions -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Button Classes="gh-icon" Command="{Binding ScanQrFromFileCommand}"
+                          ToolTip.Tip="Scan QR Code from Image File">
+                    <ctrl:SvgIcon IconName="image-01" Width="15" Height="15" Foreground="{StaticResource GhBlue}" />
+                  </Button>
+                  <Button Classes="gh-icon" Command="{Binding ToggleCompactCardsCommand}"
+                          ToolTip.Tip="Toggle Compact Card Layout">
+                    <ctrl:SvgIcon IconName="app-window" Width="15" Height="15" Foreground="{StaticResource GhTextSecondary}" />
+                  </Button>
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <!-- Account Cards Scroll Grid / Empty State -->
+            <Grid Grid.Row="1">
+              <!-- Empty State -->
+              <Border IsVisible="{Binding HasNoFilteredAccounts}"
+                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                      MaxWidth="520" Classes="gh-card" Padding="28">
+                <StackPanel Spacing="14" HorizontalAlignment="Center">
+                  <Border Width="54" Height="54" CornerRadius="14"
+                          Background="#172334" BorderBrush="{StaticResource GhBlue}" BorderThickness="1"
+                          HorizontalAlignment="Center">
+                    <ctrl:SvgIcon IconName="shield-key" Width="28" Height="28" Foreground="{StaticResource GhBlue}"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <TextBlock Text="{Binding EmptyStateTitle}" FontSize="16" FontWeight="Bold"
+                             Foreground="{StaticResource GhTextPrimary}" HorizontalAlignment="Center" />
+                  <TextBlock Text="{Binding EmptyStateSubtitle}" FontSize="12"
+                             Foreground="{StaticResource GhTextSecondary}" TextWrapping="Wrap"
+                             TextAlignment="Center" LineHeight="19" />
+                  <WrapPanel HorizontalAlignment="Center" Orientation="Horizontal" Margin="0,6,0,0">
+                    <Button Classes="gh-primary" Command="{Binding OpenAddAccountModalCommand}" Margin="4">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ctrl:SvgIcon IconName="add-01" Width="14" Height="14" Foreground="#ffffff" />
+                        <TextBlock Text="Add Manually" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="gh-btn" Command="{Binding ScanQrFromScreenCommand}" Margin="4">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ctrl:SvgIcon IconName="computer" Width="14" Height="14" Foreground="{StaticResource GhBlue}" />
+                        <TextBlock Text="Scan Screen QR" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="gh-btn" Command="{Binding ScanQrFromFileCommand}" Margin="4">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ctrl:SvgIcon IconName="image-01" Width="14" Height="14" Foreground="{StaticResource GhGreen}" />
+                        <TextBlock Text="Scan Image QR" />
+                      </StackPanel>
+                    </Button>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- Account Cards -->
+              <ScrollViewer IsVisible="{Binding !HasNoFilteredAccounts}"
+                            VerticalScrollBarVisibility="Auto"
+                            Padding="16">
+                <ItemsControl ItemsSource="{Binding FilteredAccounts}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:OtpAccountItemViewModel">
+                      <Border Classes="otp-card"
+                              Width="372"
+                              Margin="0,0,12,12">
+                        <Grid RowDefinitions="Auto,Auto,Auto">
+                          <!-- Card Header -->
+                          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+                            <!-- Service Favicon / Custom Icon / Initials Badge -->
+                            <Grid Grid.Column="0" Width="36" Height="36" Margin="0,0,10,0">
+                              <Border IsVisible="{Binding !HasIconBitmap}"
+                                      Width="36" Height="36" CornerRadius="8"
+                                      Background="{Binding AccentSoftBrush}"
+                                      BorderBrush="{Binding AccentBrush}" BorderThickness="1">
+                                <TextBlock Text="{Binding Initials}" FontSize="13" FontWeight="Bold"
+                                           Foreground="{Binding AccentBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                              </Border>
+                              <Border IsVisible="{Binding HasIconBitmap}"
+                                      Width="36" Height="36" CornerRadius="8"
+                                      Background="{StaticResource GhBgDark}"
+                                      BorderBrush="{StaticResource GhBorderMain}" BorderThickness="1"
+                                      ClipToBounds="True">
+                                <Image Source="{Binding IconBitmap}"
+                                       Width="22" Height="22"
+                                       Stretch="Uniform"
+                                       RenderOptions.BitmapInterpolationMode="HighQuality"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                              </Border>
+                            </Grid>
+
+                            <!-- Issuer & Subtitle -->
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                              <TextBlock Text="{Binding Issuer}" FontSize="13.5" FontWeight="SemiBold"
+                                         Foreground="{StaticResource GhTextPrimary}"
+                                         TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding Subtitle}" FontSize="11"
+                                         Foreground="{StaticResource GhTextSecondary}"
+                                         IsVisible="{Binding HasSubtitle}"
+                                         TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+
+                            <!-- Action icon buttons (icon-only -> tooltips mandatory) -->
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Top">
+                              <Button Classes="gh-icon" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="4"
+                                      Command="{Binding $parent[Window].DataContext.TogglePinCommand}"
+                                      CommandParameter="{Binding}"
+                                      ToolTip.Tip="Pin / Unpin Account">
+                                <ctrl:SvgIcon IconName="star" Width="13" Height="13" Foreground="{Binding PinIconBrush}" />
+                              </Button>
+                              <Button Classes="gh-icon" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="4"
+                                      Command="{Binding $parent[Window].DataContext.ShowAccountQrCommand}"
+                                      CommandParameter="{Binding}"
+                                      ToolTip.Tip="Show Export QR Code">
+                                <ctrl:SvgIcon IconName="qr-code" Width="13" Height="13" Foreground="{StaticResource GhBlue}" />
+                              </Button>
+                              <Button Classes="gh-icon" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="4"
+                                      Command="{Binding $parent[Window].DataContext.OpenEditAccountModalCommand}"
+                                      CommandParameter="{Binding}"
+                                      ToolTip.Tip="Edit Account">
+                                <ctrl:SvgIcon IconName="pencil-edit-02" Width="13" Height="13" Foreground="{StaticResource GhTextSecondary}" />
+                              </Button>
+                              <Button Classes="gh-icon" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="4"
+                                      Command="{Binding $parent[Window].DataContext.RequestDeleteAccountCommand}"
+                                      CommandParameter="{Binding}"
+                                      ToolTip.Tip="Delete Account">
+                                <ctrl:SvgIcon IconName="delete-02" Width="13" Height="13" Foreground="{StaticResource GhRed}" />
+                              </Button>
+                            </StackPanel>
+                          </Grid>
+
+                          <!-- OTP Code Display Row -->
+                          <Border Grid.Row="1"
+                                  Background="{StaticResource GhBgDark}"
+                                  BorderBrush="{StaticResource GhBorderMuted}" BorderThickness="1"
+                                  CornerRadius="6" Padding="12,10" Margin="0,12,0,10">
+                            <Grid ColumnDefinitions="*,Auto,Auto">
+                              <!-- Clickable OTP Code -->
+                              <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                <Button Classes="otp-code-btn"
+                                        Command="{Binding $parent[Window].DataContext.CopyCodeCommand}"
+                                        CommandParameter="{Binding}">
+                                  <TextBlock Text="{Binding DisplayedCode}"
+                                             FontSize="24" FontWeight="Bold"
+                                             LetterSpacing="2"
+                                             Foreground="{StaticResource GhTextPrimary}" />
+                                </Button>
+                                <TextBlock Text="{Binding DisplayedNextCode}"
+                                           IsVisible="{Binding CanShowNextCode}"
+                                           FontSize="10.5"
+                                           Foreground="{StaticResource GhTextMuted}" />
+                              </StackPanel>
+
+                              <!-- Privacy reveal toggle (visible only when privacy mode is on) -->
+                              <Button Grid.Column="1" Classes="gh-icon" Margin="4,0"
+                                      IsVisible="{Binding IsPrivacyActive}"
+                                      Command="{Binding $parent[Window].DataContext.ToggleRevealItemCommand}"
+                                      CommandParameter="{Binding}"
+                                      ToolTip.Tip="Reveal / Hide Code">
+                                <ctrl:SvgIcon IconName="view" Width="14" Height="14" Foreground="{StaticResource GhYellow}" />
+                              </Button>
+
+                              <!-- TOTP Countdown Ring or HOTP Advance Button -->
+                              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <!-- TOTP Ring -->
+                                <Grid IsVisible="{Binding IsTotp}" Width="36" Height="36">
+                                  <ctrl:CountdownRingControl Progress="{Binding Progress}"
+                                                             RemainingSeconds="{Binding RemainingSeconds}"
+                                                             Width="36" Height="36" StrokeThickness="3" />
+                                  <TextBlock Text="{Binding RemainingSeconds}"
+                                             FontSize="10.5" FontWeight="SemiBold"
+                                             Foreground="{Binding CountdownTextBrush}"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <!-- HOTP Counter Button -->
+                                <Button IsVisible="{Binding IsHotp}"
+                                        Classes="gh-icon"
+                                        Command="{Binding $parent[Window].DataContext.IncrementHotpCommand}"
+                                        CommandParameter="{Binding}"
+                                        ToolTip.Tip="Generate Next HOTP Code">
+                                  <ctrl:SvgIcon IconName="refresh" Width="16" Height="16" Foreground="{StaticResource GhBlue}" />
+                                </Button>
+
+                                <!-- Copy OTP Button -->
+                                <Button Classes="gh-icon"
+                                        Command="{Binding $parent[Window].DataContext.CopyCodeCommand}"
+                                        CommandParameter="{Binding}"
+                                        ToolTip.Tip="Copy OTP Code">
+                                  <Grid>
+                                    <ctrl:SvgIcon IconName="tick-02" Width="16" Height="16"
+                                                  Foreground="{StaticResource GhGreen}"
+                                                  IsVisible="{Binding IsCopied}" />
+                                    <ctrl:SvgIcon IconName="copy-01" Width="16" Height="16"
+                                                  Foreground="{StaticResource GhBlue}"
+                                                  IsVisible="{Binding !IsCopied}" />
+                                  </Grid>
+                                </Button>
+                              </StackPanel>
+                            </Grid>
+                          </Border>
+
+                          <!-- Card Footer Badges -->
+                          <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto">
+                            <Border Grid.Column="0" Background="{StaticResource GhBgMain}"
+                                    BorderBrush="{StaticResource GhBorderMuted}" BorderThickness="1"
+                                    CornerRadius="4" Padding="6,2">
+                              <StackPanel Orientation="Horizontal" Spacing="5">
+                                <ctrl:SvgIcon IconName="folder-01" Width="11" Height="11" Foreground="{StaticResource GhTextSecondary}" />
+                                <TextBlock Text="{Binding Group}" FontSize="10.5" Foreground="{StaticResource GhTextSecondary}" />
+                              </StackPanel>
+                            </Border>
+
+                            <TextBlock Grid.Column="1" Text="{Binding Notes}"
+                                       IsVisible="{Binding HasNotes}"
+                                       FontSize="10.5" Foreground="{StaticResource GhTextMuted}"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                       Margin="8,0" />
+
+                            <Border Grid.Column="2" Background="{StaticResource GhBgMain}"
+                                    BorderBrush="{StaticResource GhBorderMuted}" BorderThickness="1"
+                                    CornerRadius="4" Padding="6,2">
+                              <TextBlock Text="{Binding TypeBadge}" FontSize="10.5" Foreground="{StaticResource GhTextMuted}" />
+                            </Border>
+                          </Grid>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+          </Grid>
+
+          <!-- TAB 1: IMPORT, EXPORT & ENCRYPTED BACKUP -->
+          <ScrollViewer IsVisible="{Binding IsImportTabActive}" VerticalScrollBarVisibility="Auto" Padding="20">
+            <StackPanel Spacing="16" MaxWidth="860" HorizontalAlignment="Left">
+
+              <!-- Card 1: QR Scanner -->
+              <Border Classes="gh-card">
+                <StackPanel Spacing="12">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ctrl:SvgIcon IconName="qr-code-scan" Width="18" Height="18" Foreground="{StaticResource GhBlue}" />
+                    <TextBlock Text="Scan QR Code" FontSize="14.5" FontWeight="Bold" />
+                  </StackPanel>
+                  <TextBlock Text="Automatically detect standard otpauth:// QR codes and Google Authenticator export QR codes locally with zero internet access."
+                             FontSize="12" Foreground="{StaticResource GhTextSecondary}" TextWrapping="Wrap" />
+                  <WrapPanel Orientation="Horizontal">
+                    <Button Classes="gh-primary" Command="{Binding ScanQrFromScreenCommand}" Margin="0,0,8,8">
+                      <StackPanel Orientation="Horizontal" Spacing="7">
+                        <ctrl:SvgIcon IconName="computer" Width="14" Height="14" Foreground="#ffffff" />
+                        <TextBlock Text="Capture Screen QR" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="gh-btn" Command="{Binding ScanQrFromClipboardCommand}" Margin="0,0,8,8">
+                      <StackPanel Orientation="Horizontal" Spacing="7">
+                        <ctrl:SvgIcon IconName="clipboard" Width="14" Height="14" Foreground="{StaticResource GhGreen}" />
+                        <TextBlock Text="Scan Clipboard Image / URI" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="gh-btn" Command="{Binding ScanQrFromFileCommand}" Margin="0,0,8,8">
+                      <StackPanel Orientation="Horizontal" Spacing="7">
+                        <ctrl:SvgIcon IconName="image-01" Width="14" Height="14" Foreground="{StaticResource GhPurple}" />
+                        <TextBlock Text="Scan Image File..." />
+                      </StackPanel>
+                    </Button>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- Card 2: URI & Google Authenticator Migration -->
+              <Border Classes="gh-card">
+                <StackPanel Spacing="10">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ctrl:SvgIcon IconName="link-01" Width="18" Height="18" Foreground="{StaticResource GhGreen}" />
+                    <TextBlock Text="Import otpauth:// or Google Authenticator Migration URI" FontSize="14.5" FontWeight="Bold" />
+                  </StackPanel>
+                  <TextBlock Text="Paste one or more otpauth://totp/..., otpauth://hotp/..., or otpauth-migration://offline?data=... URIs (one per line)."
+                             FontSize="12" Foreground="{StaticResource GhTextSecondary}" TextWrapping="Wrap" />
+                  <TextBox Text="{Binding ImportUriInput}"
+                           AcceptsReturn="True" TextWrapping="Wrap"
+                           Height="88"
+                           PlaceholderText="otpauth://totp/GitHub:user@example.com?secret=JBSWY3DPEHPK3PXP&amp;issuer=GitHub" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Classes="gh-success" Command="{Binding ImportFromUriBoxCommand}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ctrl:SvgIcon IconName="file-import" Width="14" Height="14" Foreground="{StaticResource GhGreen}" />
+                        <TextBlock Text="Import URIs" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="gh-btn" Command="{Binding ExportGoogleMigrationQrCommand}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ctrl:SvgIcon IconName="qr-code" Width="14" Height="14" Foreground="{StaticResource GhBlue}" />
+                        <TextBlock Text="Export Google Migration QR" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- Card 3: Encrypted Portable Backup (.authz) -->
+              <Border Classes="gh-card">
+                <StackPanel Spacing="12">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ctrl:SvgIcon IconName="database" Width="18" Height="18" Foreground="{StaticResource GhPurple}" />
+                    <TextBlock Text="Encrypted Portable Backup &amp; Restore (.authz)" FontSize="14.5" FontWeight="Bold" />
+                  </StackPanel>
+                  <TextBlock Text="Create AES-256-GCM + PBKDF2-SHA256 encrypted backups that can be restored safely on any Windows PC."
+                             FontSize="12" Foreground="{StaticResource GhTextSecondary}" TextWrapping="Wrap" />
+
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                    <!-- Export Backup -->
+                    <Border Grid.Column="0" Background="{StaticResource GhBgDark}"
+                            BorderBrush="{StaticResource GhBorderMuted}" BorderThickness="1"
+                            CornerRadius="6" Padding="12">
+                      <StackPanel Spacing="10">
+                        <TextBlock Text="Export Vault Backup" FontWeight="SemiBold" FontSize="12.5" />
+                        <TextBox Text="{Binding BackupPassphrase}" PasswordChar="•"
+                                 PlaceholderText="Backup passphrase (min 6 chars)" />
+                        <Button Classes="gh-primary" Command="{Binding ExportEncryptedBackupCommand}" HorizontalAlignment="Left">
+                          <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ctrl:SvgIcon IconName="download-04" Width="14" Height="14" Foreground="#ffffff" />
+                            <TextBlock Text="Export .authz File" />
+                          </StackPanel>
+                        </Button>
+                      </StackPanel>
+                    </Border>
+
+                    <!-- Restore Backup -->
+                    <Border Grid.Column="1" Background="{StaticResource GhBgDark}"
+                            BorderBrush="{StaticResource GhBorderMuted}" BorderThickness="1"
+                            CornerRadius="6" Padding="12">
+                      <StackPanel Spacing="10">
+                        <TextBlock Text="Restore Vault Backup" FontWeight="SemiBold" FontSize="12.5" />
+                        <TextBox Text="{Binding RestorePassphrase}" PasswordChar="•"
+                                 PlaceholderText="Backup passphrase" />
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                          <CheckBox IsChecked="{Binding RestoreMergeMode}" Content="Merge with existing accounts" FontSize="11.5" />
+                        </StackPanel>
+                        <Button Classes="gh-btn" Command="{Binding ImportEncryptedBackupCommand}" HorizontalAlignment="Left">
+                          <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ctrl:SvgIcon IconName="upload-04" Width="14" Height="14" Foreground="{StaticResource GhGreen}" />
+                            <TextBlock Text="Restore .authz File" />
+                          </StackPanel>
+                        </Button>
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- TAB 2: SECURITY & SETTINGS -->
+          <ScrollViewer IsVisible="{Binding IsSettingsTabActive}" VerticalScrollBarVisibility="Auto" Padding="20">
+            <StackPanel Spacing="16" MaxWidth="820" HorizontalAlignment="Left">
+
+              <!-- Card 1: Master Passphrase Lock -->
+              <Border Classes="gh-card">
+                <StackPanel Spacing="12">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <ctrl:SvgIcon IconName="security-lock" Width="18" Height="18" Foreground="{StaticResource GhOrange}" />
+                      <TextBlock Text="Master Passphrase Protection" FontSize="14.5" FontWeight="Bold" />
+                    </StackPanel>
+                    <Border Grid.Column="1" Background="{StaticResource GhBgDark}"
+                            BorderBrush="{StaticResource GhBorderMain}" BorderThickness="1"
+                            CornerRadius="4" Padding="8,2">
+                      <TextBlock Text="{Binding VaultProtectionLabel}" FontSize="11" Foreground="{StaticResource GhGreen}" />
+                    </Border>
+                  </Grid>
+
+                  <TextBlock Text="By default AuthZ encrypts data/vault.dat using Windows DPAPI (CurrentUser). Enable a Master Passphrase for AES-256-GCM + PBKDF2-SHA256 vault locking."
+                             FontSize="12" Foreground="{StaticResource GhTextSecondary}" TextWrapping="Wrap" />
+
+                  <Grid ColumnDefinitions="Auto,*,*" ColumnSpacing="10">
+                    <TextBox Grid.Column="0" Width="230" Margin="0,0,10,0"
+                             Text="{Binding CurrentMasterPassInput}" PasswordChar="•"
+                             IsVisible="{Binding IsMasterLockEnabled}"
+                             PlaceholderText="Current passphrase" />
+                    <TextBox Grid.Column="1" Text="{Binding NewMasterPassInput}" PasswordChar="•"
+                             PlaceholderText="New passphrase (min 6 chars)" />
+                    <TextBox Grid.Column="2" Text="{Binding ConfirmMasterPassInput}" PasswordChar="•"
+                             PlaceholderText="Confirm passphrase" />
+                  </Grid>
+
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Classes="gh-primary" Command="{Binding ApplyMasterPassphraseCommand}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ctrl:SvgIcon IconName="lock-password" Width="14" Height="14" Foreground="#ffffff" />
+                        <TextBlock Text="Save Master Passphrase" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="gh-danger"
+                            IsVisible="{Binding IsMasterLockEnabled}"
+                            Command="{Binding RemoveMasterPassphraseCommand}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ctrl:SvgIcon IconName="square-unlock-02" Width="14" Height="14" Foreground="{StaticResource GhRed}" />
+                        <TextBlock Text="Disable Master Lock" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+
+                  <Border Height="1" Background="{StaticResource GhBorderMuted}" Margin="0,4" />
+
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                    <StackPanel>
+                      <TextBlock Text="Auto-Lock on Inactivity" FontWeight="SemiBold" FontSize="12.5" />
+                      <TextBlock Text="Automatically lock vault after idle period when Master Lock is active." FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                    </StackPanel>
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding AutoLockOptions}" SelectedIndex="{Binding AutoLockIndex}" Width="140" />
+                  </Grid>
+
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel>
+                      <TextBlock Text="Lock Vault When Minimized" FontWeight="SemiBold" FontSize="12.5" />
+                      <TextBlock Text="Immediately require Master Passphrase whenever AuthZ is minimized." FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding LockOnMinimize}" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- Card 2: Privacy & Clipboard -->
+              <Border Classes="gh-card">
+                <StackPanel Spacing="12">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ctrl:SvgIcon IconName="view-off" Width="18" Height="18" Foreground="{StaticResource GhYellow}" />
+                    <TextBlock Text="Privacy &amp; Clipboard Safety" FontSize="14.5" FontWeight="Bold" />
+                  </StackPanel>
+
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel>
+                      <TextBlock Text="Privacy Mode (Mask OTP Codes)" FontWeight="SemiBold" FontSize="12.5" />
+                      <TextBlock Text="Hide live codes on screen until revealed individually or copied." FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding PrivacyMode}" />
+                  </Grid>
+
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel>
+                      <TextBlock Text="Show Next Code Preview" FontWeight="SemiBold" FontSize="12.5" />
+                      <TextBlock Text="Display the upcoming TOTP code beneath the active code." FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding ShowNextCodePreview}" />
+                  </Grid>
+
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel>
+                      <TextBlock Text="Auto-Clear Clipboard" FontWeight="SemiBold" FontSize="12.5" />
+                      <TextBlock Text="Clear copied OTP codes from Windows clipboard automatically." FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                    </StackPanel>
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding AutoClearOptions}" SelectedIndex="{Binding AutoClearClipboardIndex}" Width="140" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- Card 3: Appearance, Motion & Updates -->
+              <Border Classes="gh-card">
+                <StackPanel Spacing="12">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ctrl:SvgIcon IconName="sparkles" Width="18" Height="18" Foreground="{StaticResource GhBlue}" />
+                    <TextBlock Text="Interface, Motion &amp; Updates" FontSize="14.5" FontWeight="Bold" />
+                  </StackPanel>
+
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel>
+                      <TextBlock Text="Force Smooth Animations" FontWeight="SemiBold" FontSize="12.5" />
+                      <TextBlock Text="Keep smooth countdown ring &amp; UI motion enabled even if Windows Animation Effects are off." FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding ForceSmoothAnimations}" />
+                  </Grid>
+
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel>
+                      <TextBlock Text="Reduced Motion" FontWeight="SemiBold" FontSize="12.5" />
+                      <TextBlock Text="Step TOTP countdown once per second (mutually exclusive with Force Smooth Animations)." FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding ReducedMotion}" />
+                  </Grid>
+
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel>
+                      <TextBlock Text="Check for Updates on Startup" FontWeight="SemiBold" FontSize="12.5" />
+                      <TextBlock Text="Query GitHub Releases automatically when AuthZ launches." FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding CheckUpdatesOnStartup}" />
+                  </Grid>
+
+                  <Border Height="1" Background="{StaticResource GhBorderMuted}" Margin="0,4" />
+
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Margin="0,0,12,0">
+                      <TextBlock Text="Fetch Service Favicons (Google)" FontWeight="SemiBold" FontSize="12.5" />
+                      <TextBlock Text="Download account icons via Google Favicon API and cache locally in data/icons/. Only the service domain is sent; secrets and account names stay offline."
+                                 FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding FetchServiceFavicons}" VerticalAlignment="Top" />
+                  </Grid>
+
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                      <ctrl:SvgIcon IconName="globe-02" Width="14" Height="14" Foreground="{StaticResource GhBlue}" />
+                      <TextBlock Text="{Binding FaviconCacheSummary}" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                      <Button Classes="gh-btn" Command="{Binding RefreshFaviconsCommand}" IsEnabled="{Binding !IsRefreshingFavicons}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <ctrl:SvgIcon IconName="refresh" Width="13" Height="13" Foreground="{StaticResource GhBlue}" />
+                          <TextBlock Text="Refresh Icons" FontSize="11.5" />
+                        </StackPanel>
+                      </Button>
+                      <Button Classes="gh-btn" Command="{Binding ClearFaviconCacheCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <ctrl:SvgIcon IconName="delete-02" Width="13" Height="13" Foreground="{StaticResource GhRed}" />
+                          <TextBlock Text="Clear Icon Cache" FontSize="11.5" />
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </Grid>
+
+      <!-- 3. COLLAPSIBLE LIVE LOGS DRAWER -->
+      <Border Grid.Row="2"
+              IsVisible="{Binding IsLogsPanelVisible}"
+              Height="170"
+              Background="{StaticResource GhBgDark}"
+              BorderBrush="{StaticResource GhBorderMain}"
+              BorderThickness="0,1,0,0">
+        <Grid RowDefinitions="32,*">
+          <Border Grid.Row="0" Background="{StaticResource GhBgPanel}"
+                  BorderBrush="{StaticResource GhBorderMuted}" BorderThickness="0,0,0,1"
+                  Padding="12,0">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                <ctrl:SvgIcon IconName="terminal" Width="13" Height="13" Foreground="{StaticResource GhBlue}" />
+                <TextBlock Text="Live Logs (Secrets Auto-Redacted)" FontSize="11.5" FontWeight="SemiBold" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button Classes="gh-btn" Command="{Binding CopyLogsCommand}" Padding="8,3" FontSize="11" Content="Copy" />
+                <Button Classes="gh-btn" Command="{Binding ClearLogsCommand}" Padding="8,3" FontSize="11" Content="Clear" />
+                <Button Classes="gh-icon" Command="{Binding ToggleLogsPanelCommand}" Width="24" Height="24" MinWidth="24" MinHeight="24" Padding="3"
+                        ToolTip.Tip="Close Logs Panel">
+                  <ctrl:SvgIcon IconName="cancel-01" Width="12" Height="12" Foreground="{StaticResource GhTextSecondary}" />
+                </Button>
+              </StackPanel>
+            </Grid>
+          </Border>
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="10,6">
+            <ItemsControl ItemsSource="{Binding LogEntries}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding FormattedLine}"
+                             FontSize="11.5"
+                             Foreground="{StaticResource GhTextSecondary}"
+                             Margin="0,1" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- ========================================================= -->
+    <!-- OVERLAY 1: VAULT LOCK SCREEN (MASTER PASSPHRASE)          -->
+    <!-- ========================================================= -->
+    <Border IsVisible="{Binding IsVaultLocked}"
+            Background="#F20d1117"
+            ZIndex="40">
+      <Border Classes="gh-card" Width="410" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="26">
+        <StackPanel Spacing="14">
+          <Border Width="54" Height="54" CornerRadius="14"
+                  Background="#2d1f11" BorderBrush="{StaticResource GhOrange}" BorderThickness="1"
+                  HorizontalAlignment="Center">
+            <ctrl:SvgIcon IconName="lock-password" Width="28" Height="28" Foreground="{StaticResource GhOrange}"
+                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <TextBlock Text="AuthZ Vault Locked" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" />
+          <TextBlock Text="Enter your Master Passphrase to decrypt data/vault.dat."
+                     FontSize="12" Foreground="{StaticResource GhTextSecondary}"
+                     TextAlignment="Center" TextWrapping="Wrap" />
+
+          <TextBox x:Name="UnlockPassphraseBox"
+                   Text="{Binding UnlockPassphrase}"
+                   PasswordChar="•"
+                   PlaceholderText="Master passphrase..."
+                   KeyDown="UnlockPassphraseBox_KeyDown" />
+
+          <TextBlock Text="{Binding UnlockError}"
+                     IsVisible="{Binding UnlockError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     FontSize="11.5" Foreground="{StaticResource GhRed}" TextWrapping="Wrap" />
+
+          <Button Classes="gh-primary" Command="{Binding UnlockVaultCommand}"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="12,9">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <ctrl:SvgIcon IconName="square-unlock-02" Width="15" Height="15" Foreground="#ffffff" />
+              <TextBlock Text="Unlock Vault" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- ========================================================= -->
+    <!-- OVERLAY 2: ADD / EDIT ACCOUNT MODAL                       -->
+    <!-- ========================================================= -->
+    <Border IsVisible="{Binding IsAccountEditorOpen}"
+            Background="#CC010409"
+            ZIndex="50">
+      <Border Classes="gh-card" Width="540" MaxHeight="660"
+              HorizontalAlignment="Center" VerticalAlignment="Center" Padding="20">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <ctrl:SvgIcon IconName="key-01" Width="18" Height="18" Foreground="{StaticResource GhBlue}" />
+              <TextBlock Text="{Binding Editor.ModalTitle}" FontSize="15" FontWeight="Bold" />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="gh-icon" Command="{Binding CloseAccountEditorModalCommand}"
+                    ToolTip.Tip="Close Modal">
+              <ctrl:SvgIcon IconName="cancel-01" Width="14" Height="14" Foreground="{StaticResource GhTextSecondary}" />
+            </Button>
+          </Grid>
+
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10" Margin="0,0,4,0">
+              <!-- Quick Paste otpauth:// -->
+              <Border Background="{StaticResource GhBgDark}" BorderBrush="{StaticResource GhBorderMuted}"
+                      BorderThickness="1" CornerRadius="6" Padding="10"
+                      IsVisible="{Binding !Editor.IsEditMode}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBox Grid.Column="0" Text="{Binding Editor.QuickUriText}"
+                           PlaceholderText="Quick-fill: paste otpauth:// URI here..." />
+                  <Button Grid.Column="1" Classes="gh-btn" Command="{Binding FillEditorFromUriCommand}" Content="Parse URI" />
+                </Grid>
+              </Border>
+
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="Issuer / Service" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                  <TextBox Text="{Binding Editor.Issuer}" PlaceholderText="e.g. GitHub, Cloudflare, Google" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <TextBlock Text="Account / Username" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                  <TextBox Text="{Binding Editor.AccountName}" PlaceholderText="e.g. user@domain.com" />
+                </StackPanel>
+              </Grid>
+
+              <StackPanel Spacing="4">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="Secret Key (Base32)" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                  <Button Grid.Column="1" Classes="gh-link" Command="{Binding GenerateRandomSecretCommand}"
+                          Content="Generate Random Secret" />
+                </Grid>
+                <TextBox Text="{Binding Editor.SecretBase32}" PlaceholderText="JBSW Y3DP EHPK 3PXP" />
+              </StackPanel>
+
+              <!-- Live Preview Bar -->
+              <Border Background="{StaticResource GhBgDark}" BorderBrush="{StaticResource GhBorderMain}"
+                      BorderThickness="1" CornerRadius="6" Padding="10,7">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <TextBlock Text="Live Preview:" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding Editor.LivePreviewCode}"
+                             FontSize="16" FontWeight="Bold" LetterSpacing="2"
+                             Foreground="{StaticResource GhGreen}" />
+                </Grid>
+              </Border>
+
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="Type" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                  <ComboBox SelectedIndex="{Binding Editor.TypeIndex}" HorizontalAlignment="Stretch">
+                    <ComboBoxItem Content="TOTP (Time)" />
+                    <ComboBoxItem Content="HOTP (Counter)" />
+                  </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <TextBlock Text="Algorithm" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                  <ComboBox SelectedIndex="{Binding Editor.AlgorithmIndex}" HorizontalAlignment="Stretch">
+                    <ComboBoxItem Content="SHA-1" />
+                    <ComboBoxItem Content="SHA-256" />
+                    <ComboBoxItem Content="SHA-512" />
+                  </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="4">
+                  <TextBlock Text="Digits" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                  <ComboBox SelectedIndex="{Binding Editor.DigitsIndex}" HorizontalAlignment="Stretch">
+                    <ComboBoxItem Content="6 Digits" />
+                    <ComboBoxItem Content="8 Digits" />
+                  </ComboBox>
+                </StackPanel>
+              </Grid>
+
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <StackPanel Grid.Column="0" Spacing="4" IsVisible="{Binding Editor.IsTotpSelected}">
+                  <TextBlock Text="Period (seconds)" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                  <TextBox Text="{Binding Editor.PeriodText}" PlaceholderText="30" />
+                </StackPanel>
+                <StackPanel Grid.Column="0" Spacing="4" IsVisible="{Binding Editor.IsHotpSelected}">
+                  <TextBlock Text="Initial Counter" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                  <TextBox Text="{Binding Editor.CounterText}" PlaceholderText="0" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <TextBlock Text="Collection / Group" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                  <TextBox Text="{Binding Editor.Group}" PlaceholderText="General, Work, Finance..." />
+                </StackPanel>
+              </Grid>
+
+              <!-- Website Domain & Custom Icon -->
+              <Border Background="{StaticResource GhBgDark}" BorderBrush="{StaticResource GhBorderMuted}"
+                      BorderThickness="1" CornerRadius="6" Padding="10">
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <!-- Live Icon Preview -->
+                    <Grid Grid.Column="0" Width="38" Height="38" VerticalAlignment="Center">
+                      <Border IsVisible="{Binding !Editor.HasPreviewIconBitmap}"
+                              Width="38" Height="38" CornerRadius="8"
+                              Background="{Binding Editor.PreviewAccentSoftBrush}"
+                              BorderBrush="{Binding Editor.PreviewAccentBrush}" BorderThickness="1">
+                        <TextBlock Text="{Binding Editor.PreviewInitials}" FontSize="13" FontWeight="Bold"
+                                   Foreground="{Binding Editor.PreviewAccentBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <Border IsVisible="{Binding Editor.HasPreviewIconBitmap}"
+                              Width="38" Height="38" CornerRadius="8"
+                              Background="{StaticResource GhBgMain}"
+                              BorderBrush="{StaticResource GhBorderMain}" BorderThickness="1"
+                              ClipToBounds="True">
+                        <Image Source="{Binding Editor.PreviewIconBitmap}"
+                               Width="24" Height="24" Stretch="Uniform"
+                               RenderOptions.BitmapInterpolationMode="HighQuality"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                    </Grid>
+
+                    <!-- Domain Override Input -->
+                    <StackPanel Grid.Column="1" Spacing="4">
+                      <TextBlock Text="Website / Domain for Favicon (optional)" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                      <TextBox Text="{Binding Editor.WebsiteDomain}" PlaceholderText="Auto from issuer, or e.g. gitlab.company.com" />
+                    </StackPanel>
+
+                    <!-- Custom Local Icon Buttons -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
+                      <Button Classes="gh-btn" Command="{Binding PickCustomIconCommand}"
+                              ToolTip.Tip="Pick a custom local icon image (stored in data/icons/custom/)">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                          <ctrl:SvgIcon IconName="image-01" Width="13" Height="13" Foreground="{StaticResource GhBlue}" />
+                          <TextBlock Text="Icon..." FontSize="11.5" />
+                        </StackPanel>
+                      </Button>
+                      <Button Classes="gh-icon" Command="{Binding ClearCustomIconCommand}"
+                              IsVisible="{Binding Editor.HasCustomIcon}"
+                              ToolTip.Tip="Remove Custom Icon">
+                        <ctrl:SvgIcon IconName="cancel-01" Width="13" Height="13" Foreground="{StaticResource GhRed}" />
+                      </Button>
+                    </StackPanel>
+                  </Grid>
+
+                  <TextBlock Text="{Binding Editor.ResolvedDomainHint}"
+                             FontSize="10.5" Foreground="{StaticResource GhTextMuted}" />
+                </StackPanel>
+              </Border>
+
+              <!-- Accent Color Picker -->
+              <StackPanel Spacing="6">
+                <TextBlock Text="Badge Accent" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                <ItemsControl ItemsSource="{Binding AccentOptions}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="8" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:AccentOption">
+                      <Button Width="26" Height="26" Padding="0" CornerRadius="13"
+                              Background="{Binding Brush}" BorderBrush="{StaticResource GhBorderMain}" BorderThickness="1"
+                              Command="{Binding $parent[Window].DataContext.SelectEditorAccentCommand}"
+                              CommandParameter="{Binding Hex}"
+                              ToolTip.Tip="{Binding Name}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="Notes (optional)" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+                <TextBox Text="{Binding Editor.Notes}" PlaceholderText="Recovery hint or environment note..." />
+              </StackPanel>
+
+              <TextBlock Text="{Binding Editor.ValidationError}"
+                         IsVisible="{Binding Editor.ValidationError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                         Foreground="{StaticResource GhRed}" FontSize="12" TextWrapping="Wrap" />
+            </StackPanel>
+          </ScrollViewer>
+
+          <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,14,0,0">
+            <Button Classes="gh-btn" Command="{Binding CloseAccountEditorModalCommand}" Content="Cancel" />
+            <Button Classes="gh-primary" Command="{Binding SaveAccountEditorCommand}" Content="{Binding Editor.SaveButtonText}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Border>
+
+    <!-- ========================================================= -->
+    <!-- OVERLAY 3: QR EXPORT MODAL                                -->
+    <!-- ========================================================= -->
+    <Border IsVisible="{Binding IsQrModalOpen}"
+            Background="#CC010409"
+            ZIndex="55">
+      <Border Classes="gh-card" Width="400" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="20">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel>
+              <TextBlock Text="{Binding QrModalTitle}" FontSize="15" FontWeight="Bold" />
+              <TextBlock Text="{Binding QrModalSubtitle}" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="gh-icon" Command="{Binding CloseQrModalCommand}"
+                    ToolTip.Tip="Close QR Modal">
+              <ctrl:SvgIcon IconName="cancel-01" Width="14" Height="14" Foreground="{StaticResource GhTextSecondary}" />
+            </Button>
+          </Grid>
+
+          <Border Background="#ffffff" CornerRadius="8" Padding="12" HorizontalAlignment="Center">
+            <Image Source="{Binding QrModalBitmap}" Width="240" Height="240" Stretch="Uniform" />
+          </Border>
+
+          <TextBlock Text="Scan with another authenticator app. Never share this QR code publicly."
+                     FontSize="11" Foreground="{StaticResource GhYellow}" TextAlignment="Center" TextWrapping="Wrap" />
+
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+            <Button Classes="gh-btn" Command="{Binding CopyQrUriCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ctrl:SvgIcon IconName="copy-link" Width="14" Height="14" Foreground="{StaticResource GhBlue}" />
+                <TextBlock Text="Copy URI" />
+              </StackPanel>
+            </Button>
+            <Button Classes="gh-primary" Command="{Binding SaveQrPngCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ctrl:SvgIcon IconName="download-04" Width="14" Height="14" Foreground="#ffffff" />
+                <TextBlock Text="Save PNG" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- ========================================================= -->
+    <!-- OVERLAY 4: CONFIRM DELETE MODAL                           -->
+    <!-- ========================================================= -->
+    <Border IsVisible="{Binding IsDeleteConfirmOpen}"
+            Background="#CC010409"
+            ZIndex="60">
+      <Border Classes="gh-card" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="20">
+        <StackPanel Spacing="14">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <ctrl:SvgIcon IconName="delete-02" Width="18" Height="18" Foreground="{StaticResource GhRed}" />
+            <TextBlock Text="Delete OTP Account?" FontSize="15" FontWeight="Bold" />
+          </StackPanel>
+          <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource GhTextSecondary}">
+            <Run Text="Remove " />
+            <Run Text="{Binding PendingDeleteAccount.Issuer}" FontWeight="Bold" Foreground="{StaticResource GhTextPrimary}" />
+            <Run Text=" from your local vault? Make sure you have backup codes or another 2FA device before deleting." />
+          </TextBlock>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Classes="gh-btn" Command="{Binding CancelDeleteAccountCommand}" Content="Cancel" />
+            <Button Classes="gh-danger" Command="{Binding ConfirmDeleteAccountCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ctrl:SvgIcon IconName="delete-02" Width="14" Height="14" Foreground="{StaticResource GhRed}" />
+                <TextBlock Text="Delete Permanently" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- ========================================================= -->
+    <!-- OVERLAY 5: ABOUT & PORTABLE UPDATER MODAL                 -->
+    <!-- ========================================================= -->
+    <Border IsVisible="{Binding IsAboutModalOpen}"
+            Background="#CC010409"
+            ZIndex="65">
+      <Border Classes="gh-card" Width="590" MaxHeight="680"
+              HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <!-- Header -->
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,14">
+            <Image Grid.Column="0" Source="avares://AuthZ/Assets/appicon.png" Width="52" Height="52" Margin="0,0,14,0" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="AuthZ" FontSize="19" FontWeight="Bold" />
+                <Border Background="#172334" BorderBrush="{StaticResource GhBlue}" BorderThickness="1"
+                        CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding VersionBadge}" FontSize="11" Foreground="{StaticResource GhBlue}" FontWeight="SemiBold" />
+                </Border>
+              </StackPanel>
+              <TextBlock Text="Portable Windows 2FA/OTP Authenticator · .NET 10 · Avalonia UI 12"
+                         FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" />
+            </StackPanel>
+            <Button Grid.Column="2" Classes="gh-icon" Command="{Binding CloseAboutModalCommand}"
+                    VerticalAlignment="Top" ToolTip.Tip="Close About">
+              <ctrl:SvgIcon IconName="cancel-01" Width="15" Height="15" Foreground="{StaticResource GhTextSecondary}" />
+            </Button>
+          </Grid>
+
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12" Margin="0,0,4,0">
+              <!-- Application Update Card -->
+              <Border Background="{StaticResource GhBgDark}" BorderBrush="{StaticResource GhBorderMain}"
+                      BorderThickness="1" CornerRadius="6" Padding="14">
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="7">
+                      <ctrl:SvgIcon IconName="refresh" Width="15" Height="15" Foreground="{StaticResource GhGreen}" />
+                      <TextBlock Text="Application Update" FontWeight="SemiBold" FontSize="13" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Text="{Binding LatestVersionText}" FontSize="11.5" Foreground="{StaticResource GhBlue}" />
+                  </Grid>
+
+                  <TextBlock Text="{Binding UpdateStatusText}" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" TextWrapping="Wrap" />
+
+                  <ProgressBar IsVisible="{Binding IsDownloadingUpdate}"
+                               Minimum="0" Maximum="100" Value="{Binding UpdateDownloadProgress}"
+                               Height="6" Foreground="{StaticResource GhGreen}" />
+
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Classes="gh-btn" Command="{Binding CheckForUpdatesCommand}" IsEnabled="{Binding !IsCheckingUpdate}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ctrl:SvgIcon IconName="refresh" Width="13" Height="13" Foreground="{StaticResource GhBlue}" />
+                        <TextBlock Text="Check for Updates" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="gh-success"
+                            IsVisible="{Binding IsUpdateAvailable}"
+                            IsEnabled="{Binding !IsDownloadingUpdate}"
+                            Command="{Binding DownloadAndInstallUpdateCommand}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ctrl:SvgIcon IconName="download-04" Width="13" Height="13" Foreground="{StaticResource GhGreen}" />
+                        <TextBlock Text="Update &amp; Restart" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- Key-Value Metadata Table (No underlines) -->
+              <Border Background="{StaticResource GhBgDark}" BorderBrush="{StaticResource GhBorderMain}"
+                      BorderThickness="1" CornerRadius="6" Padding="14,10">
+                <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="7">
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="Version" Foreground="{StaticResource GhTextSecondary}" FontSize="11.5" />
+                  <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding VersionBadge}" FontSize="11.5" />
+
+                  <TextBlock Grid.Row="1" Grid.Column="0" Text="Developer" Foreground="{StaticResource GhTextSecondary}" FontSize="11.5" />
+                  <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Static vm:MainWindowViewModel.DeveloperName}" FontSize="11.5" />
+
+                  <TextBlock Grid.Row="2" Grid.Column="0" Text="Organization" Foreground="{StaticResource GhTextSecondary}" FontSize="11.5" />
+                  <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Static vm:MainWindowViewModel.OrganizationName}" FontSize="11.5" />
+
+                  <TextBlock Grid.Row="3" Grid.Column="0" Text="Email" Foreground="{StaticResource GhTextSecondary}" FontSize="11.5" />
+                  <Button Grid.Row="3" Grid.Column="1" Classes="gh-link" HorizontalAlignment="Left"
+                          Command="{Binding OpenExternalUrlCommand}" CommandParameter="mailto:aozora@botsec.dev"
+                          Content="{x:Static vm:MainWindowViewModel.EmailAddress}" />
+
+                  <TextBlock Grid.Row="4" Grid.Column="0" Text="Website" Foreground="{StaticResource GhTextSecondary}" FontSize="11.5" />
+                  <Button Grid.Row="4" Grid.Column="1" Classes="gh-link" HorizontalAlignment="Left"
+                          Command="{Binding OpenExternalUrlCommand}" CommandParameter="{x:Static vm:MainWindowViewModel.WebsiteUrl}"
+                          Content="{x:Static vm:MainWindowViewModel.WebsiteUrl}" />
+
+                  <TextBlock Grid.Row="5" Grid.Column="0" Text="Telegram" Foreground="{StaticResource GhTextSecondary}" FontSize="11.5" />
+                  <Button Grid.Row="5" Grid.Column="1" Classes="gh-link" HorizontalAlignment="Left"
+                          Command="{Binding OpenExternalUrlCommand}" CommandParameter="{x:Static vm:MainWindowViewModel.TelegramUrl}"
+                          Content="{x:Static vm:MainWindowViewModel.TelegramHandle}" />
+
+                  <TextBlock Grid.Row="6" Grid.Column="0" Text="GitHub" Foreground="{StaticResource GhTextSecondary}" FontSize="11.5" />
+                  <Button Grid.Row="6" Grid.Column="1" Classes="gh-link" HorizontalAlignment="Left"
+                          Command="{Binding OpenExternalUrlCommand}" CommandParameter="{x:Static vm:MainWindowViewModel.GitHubUrl}"
+                          Content="{x:Static vm:MainWindowViewModel.GitHubUrl}" />
+
+                  <TextBlock Grid.Row="7" Grid.Column="0" Text="Donate" Foreground="{StaticResource GhTextSecondary}" FontSize="11.5" />
+                  <Button Grid.Row="7" Grid.Column="1" Classes="gh-link" HorizontalAlignment="Left"
+                          Command="{Binding OpenExternalUrlCommand}" CommandParameter="{x:Static vm:MainWindowViewModel.DonateUrl}"
+                          Content="{x:Static vm:MainWindowViewModel.DonateUrl}" />
+
+                  <TextBlock Grid.Row="8" Grid.Column="0" Text="License" Foreground="{StaticResource GhTextSecondary}" FontSize="11.5" />
+                  <TextBlock Grid.Row="8" Grid.Column="1" Text="{x:Static vm:MainWindowViewModel.LicenseText}" FontSize="11.5" TextWrapping="Wrap" />
+
+                  <TextBlock Grid.Row="9" Grid.Column="0" Text="Stack" Foreground="{StaticResource GhTextSecondary}" FontSize="11.5" />
+                  <TextBlock Grid.Row="9" Grid.Column="1" Text="{x:Static vm:MainWindowViewModel.StackText}" FontSize="11.5" TextWrapping="Wrap" />
+
+                  <TextBlock Grid.Row="10" Grid.Column="0" Text="App Folder" Foreground="{StaticResource GhTextSecondary}" FontSize="11.5" />
+                  <Button Grid.Row="10" Grid.Column="1" Classes="gh-link" HorizontalAlignment="Left"
+                          Command="{Binding OpenFolderCommand}" CommandParameter="{Binding AppFolderPath}">
+                    <TextBlock Text="{Binding AppFolderPath}" FontSize="11" TextWrapping="Wrap" />
+                  </Button>
+
+                  <TextBlock Grid.Row="11" Grid.Column="0" Text="Data Folder" Foreground="{StaticResource GhTextSecondary}" FontSize="11.5" />
+                  <Button Grid.Row="11" Grid.Column="1" Classes="gh-link" HorizontalAlignment="Left"
+                          Command="{Binding OpenFolderCommand}" CommandParameter="{Binding DataFolderPath}">
+                    <TextBlock Text="{Binding DataFolderPath}" FontSize="11" TextWrapping="Wrap" />
+                  </Button>
+                </Grid>
+              </Border>
+
+              <!-- Independent Disclaimer -->
+              <TextBlock Text="AuthZ is an independent open-source application by Aozora Kenzu / AKZ Team. It is not affiliated with, endorsed, or sponsored by Google or Google Authenticator."
+                         FontSize="10.5" Foreground="{StaticResource GhTextMuted}" TextWrapping="Wrap" />
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Bottom Action Buttons -->
+          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Classes="gh-success" Command="{Binding OpenExternalUrlCommand}" CommandParameter="{x:Static vm:MainWindowViewModel.DonateUrl}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ctrl:SvgIcon IconName="favourite" Width="14" Height="14" Foreground="{StaticResource GhGreen}" />
+                <TextBlock Text="Donate via SociaBuzz" />
+              </StackPanel>
+            </Button>
+            <Button Classes="gh-btn" Command="{Binding OpenExternalUrlCommand}" CommandParameter="{x:Static vm:MainWindowViewModel.GitHubProfileUrl}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ctrl:SvgIcon IconName="github" Width="14" Height="14" Foreground="{StaticResource GhTextPrimary}" />
+                <TextBlock Text="GitHub Profile" />
+              </StackPanel>
+            </Button>
+            <Button Classes="gh-btn" Command="{Binding OpenExternalUrlCommand}" CommandParameter="{x:Static vm:MainWindowViewModel.TelegramUrl}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <ctrl:SvgIcon IconName="telegram" Width="14" Height="14" Foreground="{StaticResource GhBlue}" />
+                <TextBlock Text="Telegram" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Border>
+
+    <!-- ========================================================= -->
+    <!-- FLOATING IN-APP TOAST STACK (BOTTOM RIGHT)                -->
+    <!-- ========================================================= -->
+    <ItemsControl ItemsSource="{Binding Toasts}"
+                  HorizontalAlignment="Right"
+                  VerticalAlignment="Bottom"
+                  Margin="0,0,18,18"
+                  ZIndex="90"
+                  IsHitTestVisible="True">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:ToastNotification">
+          <Border Background="{StaticResource GhBgPanel}"
+                  BorderBrush="{Binding AccentBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="12,10"
+                  Margin="0,6,0,0"
+                  Width="330">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <ctrl:SvgIcon Grid.Column="0" IconName="{Binding IconName}" Width="16" Height="16"
+                            Foreground="{Binding AccentBrush}" VerticalAlignment="Top" Margin="0,2,0,0" />
+              <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource GhTextPrimary}" />
+                <TextBlock Text="{Binding Message}" FontSize="11.5" Foreground="{StaticResource GhTextSecondary}" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="2" Classes="gh-icon" Width="22" Height="22" MinWidth="22" MinHeight="22" Padding="2"
+                      VerticalAlignment="Top"
+                      Command="{Binding $parent[Window].DataContext.DismissToastCommand}"
+                      CommandParameter="{Binding}"
+                      ToolTip.Tip="Dismiss">
+                <ctrl:SvgIcon IconName="cancel-01" Width="11" Height="11" Foreground="{StaticResource GhTextMuted}" />
+              </Button>
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+  </Grid>
+</Window>

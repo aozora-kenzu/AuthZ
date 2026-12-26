@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AuthZ.App/AuthZ.App.csproj" />
+    <Project Path="src/AuthZ.Core/AuthZ.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AuthZ.Core.Tests/AuthZ.Core.Tests.csproj" />
+  </Folder>
+</Solution>
