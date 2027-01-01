@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
+using AuthZ.Core.Otp;
 
 namespace AuthZ.Core.Security;
 
@@ -7,6 +8,7 @@ namespace AuthZ.Core.Security;
 public sealed partial class SecretRedactor
 {
     private readonly ConcurrentDictionary<string, byte> _registeredSecrets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, Regex> _flexibleSecretPatterns = new(StringComparer.OrdinalIgnoreCase);
 
     public void RegisterSecret(string? secret)
     {
@@ -20,6 +22,13 @@ public sealed partial class SecretRedactor
         {
             _registeredSecrets[trimmed] = 0;
         }
+
+        var normalized = Base32Codec.Normalize(trimmed);
+        if (normalized.Length >= 8)
+        {
+            _registeredSecrets[normalized] = 0;
+            _flexibleSecretPatterns.GetOrAdd(normalized, BuildFlexibleSecretRegex);
+        }
     }
 
     public void UnregisterSecret(string? secret)
@@ -29,7 +38,15 @@ public sealed partial class SecretRedactor
             return;
         }
 
-        _registeredSecrets.TryRemove(secret.Trim(), out _);
+        var trimmed = secret.Trim();
+        _registeredSecrets.TryRemove(trimmed, out _);
+
+        var normalized = Base32Codec.Normalize(trimmed);
+        if (!string.IsNullOrEmpty(normalized))
+        {
+            _registeredSecrets.TryRemove(normalized, out _);
+            _flexibleSecretPatterns.TryRemove(normalized, out _);
+        }
     }
 
     public string Redact(string? input)
@@ -47,7 +64,7 @@ public sealed partial class SecretRedactor
         // Redaksi payload data=... pada otpauth-migration://
         text = MigrationDataParamRegex().Replace(text, "$1[REDACTED]");
 
-        // Redaksi semua secret terdaftar di runtime
+        // Redaksi semua secret terdaftar di runtime (persis)
         foreach (var secret in _registeredSecrets.Keys)
         {
             if (text.Contains(secret, StringComparison.OrdinalIgnoreCase))
@@ -56,7 +73,22 @@ public sealed partial class SecretRedactor
             }
         }
 
+        // Redaksi secret Base32 yang dipisahkan spasi atau strip (mis. JBSW Y3DP EHPK 3PXP)
+        foreach (var pattern in _flexibleSecretPatterns.Values)
+        {
+            if (pattern.IsMatch(text))
+            {
+                text = pattern.Replace(text, "[REDACTED]");
+            }
+        }
+
         return text;
+    }
+
+    private static Regex BuildFlexibleSecretRegex(string normalizedSecret)
+    {
+        var pattern = string.Join(@"[\s-]*", normalizedSecret.Select(ch => Regex.Escape(ch.ToString())));
+        return new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.Compiled);
     }
 
     [GeneratedRegex(@"(secret=)([^&\s""']+)", RegexOptions.IgnoreCase)]

@@ -13,6 +13,7 @@ namespace AuthZ.App;
 public partial class App : Application
 {
     private HttpClient? _httpClient;
+    private HttpClient? _updaterDownloadHttpClient;
 
     public override void Initialize()
     {
@@ -44,7 +45,8 @@ public partial class App : Application
 
             var store = new VaultStore(paths, redactor);
             _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            var updater = new PortableUpdaterService(_httpClient, paths);
+            _updaterDownloadHttpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+            var updater = new PortableUpdaterService(_httpClient, _updaterDownloadHttpClient, paths);
             var faviconService = new FaviconService(_httpClient, paths);
 
             var vm = new MainWindowViewModel(paths, store, redactor, updater, faviconService);
@@ -69,6 +71,7 @@ public partial class App : Application
             {
                 vm.Dispose();
                 _httpClient?.Dispose();
+                _updaterDownloadHttpClient?.Dispose();
             };
         }
 

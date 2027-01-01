@@ -3,6 +3,14 @@ using AuthZ.Core.Models;
 
 namespace AuthZ.Core.Otp;
 
+public sealed record GoogleMigrationBatch(
+    string Uri,
+    int FirstAccountNumber,
+    int Count,
+    int TotalAccounts,
+    int BatchIndex,
+    int BatchCount);
+
 // Dekoder protobuf mandiri untuk URI ekspor Google Authenticator (otpauth-migration://offline?data=...)
 public static class GoogleMigrationParser
 {
@@ -101,7 +109,41 @@ public static class GoogleMigrationParser
         }
     }
 
-    public static string EncodeMigrationUri(IReadOnlyList<OtpAccount> accounts)
+    public static IReadOnlyList<GoogleMigrationBatch> EncodeMigrationBatches(
+        IReadOnlyList<OtpAccount> accounts,
+        int maxPerBatch = 10)
+    {
+        ArgumentNullException.ThrowIfNull(accounts);
+        var perBatch = Math.Max(1, maxPerBatch);
+        var validAccounts = accounts
+            .Where(a => Base32Codec.TryDecode(a.SecretBase32, out var decoded) && decoded.Length > 0)
+            .ToList();
+
+        if (validAccounts.Count == 0)
+        {
+            return [];
+        }
+
+        var batchCount = (int)Math.Ceiling(validAccounts.Count / (double)perBatch);
+        var batchId = batchCount > 1 ? Random.Shared.Next(1, int.MaxValue) : 0;
+        var results = new List<GoogleMigrationBatch>(batchCount);
+
+        for (var i = 0; i < batchCount; i++)
+        {
+            var start = i * perBatch;
+            var slice = validAccounts.Skip(start).Take(perBatch).ToList();
+            var uri = EncodeMigrationUri(slice, batchSize: batchCount, batchIndex: i, batchId: batchId);
+            results.Add(new GoogleMigrationBatch(uri, start + 1, slice.Count, validAccounts.Count, i, batchCount));
+        }
+
+        return results;
+    }
+
+    public static string EncodeMigrationUri(
+        IReadOnlyList<OtpAccount> accounts,
+        int batchSize = 1,
+        int batchIndex = 0,
+        int batchId = 0)
     {
         using var payloadMs = new MemoryStream();
         foreach (var acc in accounts)
@@ -146,9 +188,16 @@ public static class GoogleMigrationParser
             WriteBytesField(payloadMs, 1, entryMs.ToArray());
         }
 
+        var safeBatchSize = Math.Max(1, batchSize);
+        var safeBatchIndex = Math.Clamp(batchIndex, 0, safeBatchSize - 1);
+
         WriteVarintField(payloadMs, 2, 1); // version = 1
-        WriteVarintField(payloadMs, 3, 1); // batch_size = 1
-        WriteVarintField(payloadMs, 4, 0); // batch_index = 0
+        WriteVarintField(payloadMs, 3, (ulong)safeBatchSize); // batch_size
+        WriteVarintField(payloadMs, 4, (ulong)safeBatchIndex); // batch_index
+        if (batchId > 0)
+        {
+            WriteVarintField(payloadMs, 5, (ulong)batchId); // batch_id
+        }
 
         var base64 = Convert.ToBase64String(payloadMs.ToArray());
         return $"otpauth-migration://offline?data={Uri.EscapeDataString(base64)}";

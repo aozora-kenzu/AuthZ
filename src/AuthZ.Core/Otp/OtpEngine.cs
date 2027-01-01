@@ -110,6 +110,11 @@ public static class OtpEngine
             return $"{code[..3]} {code[3..]}";
         }
 
+        if (code.Length == 7)
+        {
+            return $"{code[..3]} {code[3..]}";
+        }
+
         if (code.Length == 8)
         {
             return $"{code[..4]} {code[4..]}";
@@ -118,8 +123,12 @@ public static class OtpEngine
         return code;
     }
 
-    public static string MaskCode(int digits = 6)
-        => digits == 8 ? "**** ****" : "*** ***";
+    public static string MaskCode(int digits = 6) => digits switch
+    {
+        7 => "*** ****",
+        8 => "**** ****",
+        _ => "*** ***"
+    };
 
     private static int ClampDigits(int digits) => digits is >= 6 and <= 8 ? digits : 6;
 

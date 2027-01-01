@@ -432,20 +432,23 @@ public sealed partial class FaviconService
         }
 
         var inflightKey = forceRefresh ? $"refresh:{normalized}" : normalized;
-        var task = _inFlight.GetOrAdd(inflightKey, _ => FetchAndCacheCoreAsync(normalized, cancellationToken));
-        return AwaitAndCleanupAsync(inflightKey, task);
-    }
+        Task<byte[]?>? createdTask = null;
+        var task = _inFlight.GetOrAdd(inflightKey, _ =>
+        {
+            createdTask = FetchAndCacheCoreAsync(normalized, CancellationToken.None);
+            return createdTask;
+        });
 
-    private async Task<byte[]?> AwaitAndCleanupAsync(string key, Task<byte[]?> task)
-    {
-        try
+        if (createdTask is not null && ReferenceEquals(task, createdTask))
         {
-            return await task.ConfigureAwait(false);
+            _ = createdTask.ContinueWith(
+                completed => _inFlight.TryRemove(new KeyValuePair<string, Task<byte[]?>>(inflightKey, completed)),
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
         }
-        finally
-        {
-            _inFlight.TryRemove(key, out _);
-        }
+
+        return cancellationToken.CanBeCanceled ? task.WaitAsync(cancellationToken) : task;
     }
 
     private async Task<byte[]?> FetchAndCacheCoreAsync(string normalizedDomain, CancellationToken cancellationToken)
@@ -480,6 +483,20 @@ public sealed partial class FaviconService
             {
                 _negativeCache[normalizedDomain] = DateTimeOffset.UtcNow;
                 return null;
+            }
+
+            // Konversi favicon .ico ke PNG valid agar Skia/Avalonia selalu bisa merendernya
+            if (IsIcoPayload(bytes))
+            {
+                if (TryConvertIcoToPngBytes(bytes, out var convertedPng))
+                {
+                    bytes = convertedPng;
+                }
+                else
+                {
+                    _negativeCache[normalizedDomain] = DateTimeOffset.UtcNow;
+                    return null;
+                }
             }
 
             _paths.EnsureDirectories();
@@ -531,12 +548,18 @@ public sealed partial class FaviconService
         {
             outputBytes = pngBytes;
         }
-        else if (IsValidImagePayload(rawBytes))
+        else if (IsIcoPayload(rawBytes) && TryConvertIcoToPngBytes(rawBytes, out var extractedIcoPng))
+        {
+            outputBytes = TryConvertAndResizeToPng(extractedIcoPng, CustomIconMaxDimension, out var resizedIcoPng)
+                ? resizedIcoPng
+                : extractedIcoPng;
+        }
+        else if (IsValidImagePayload(rawBytes) && !IsIcoPayload(rawBytes))
         {
             // Fallback untuk format modern (mis. WEBP) yang dibaca langsung oleh Skia/Avalonia
             outputBytes = rawBytes;
             var srcExt = Path.GetExtension(sourceFilePath).ToLowerInvariant();
-            extension = srcExt is ".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".bmp" or ".ico"
+            extension = srcExt is ".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".bmp"
                 ? srcExt
                 : ".img";
         }
@@ -687,16 +710,116 @@ public sealed partial class FaviconService
         return false;
     }
 
+    public static bool IsIcoPayload(ReadOnlySpan<byte> bytes)
+        => bytes.Length >= 4 &&
+           bytes[0] == 0x00 &&
+           bytes[1] == 0x00 &&
+           (bytes[2] == 0x01 || bytes[2] == 0x02) &&
+           bytes[3] == 0x00;
+
+    public static bool TryConvertIcoToPngBytes(byte[] icoBytes, out byte[] pngBytes)
+    {
+        pngBytes = [];
+        if (!IsIcoPayload(icoBytes))
+        {
+            return false;
+        }
+
+        // 1. Coba ekstrak frame PNG terbesar langsung dari struktur direktori ICO (mendukung PNG-in-ICO modern)
+        if (TryExtractLargestPngFromIco(icoBytes, out var embeddedPng))
+        {
+            pngBytes = embeddedPng;
+            return true;
+        }
+
+        // 2. Fallback via System.Drawing.Icon untuk ICO berbasis BMP klasik
+        try
+        {
+            using var ms = new MemoryStream(icoBytes);
+            using var ico = new Icon(ms);
+            using var bmp = ico.ToBitmap();
+            using var outMs = new MemoryStream();
+            bmp.Save(outMs, ImageFormat.Png);
+            pngBytes = outMs.ToArray();
+            return pngBytes.Length > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool TryExtractLargestPngFromIco(byte[] icoBytes, out byte[] pngBytes)
+    {
+        pngBytes = [];
+        if (icoBytes.Length < 22)
+        {
+            return false;
+        }
+
+        var count = BitConverter.ToUInt16(icoBytes, 4);
+        if (count == 0 || 6 + (count * 16) > icoBytes.Length)
+        {
+            return false;
+        }
+
+        byte[]? best = null;
+        var bestScore = -1;
+
+        for (var i = 0; i < count; i++)
+        {
+            var entryOffset = 6 + (i * 16);
+            var width = icoBytes[entryOffset] == 0 ? 256 : icoBytes[entryOffset];
+            var height = icoBytes[entryOffset + 1] == 0 ? 256 : icoBytes[entryOffset + 1];
+            var bytesInRes = BitConverter.ToInt32(icoBytes, entryOffset + 8);
+            var imageOffset = BitConverter.ToInt32(icoBytes, entryOffset + 12);
+
+            if (bytesInRes < 16 || imageOffset < 6 || imageOffset + bytesInRes > icoBytes.Length)
+            {
+                continue;
+            }
+
+            // Cek signature PNG (\x89PNG)
+            if (icoBytes[imageOffset] == 0x89 &&
+                icoBytes[imageOffset + 1] == 0x50 &&
+                icoBytes[imageOffset + 2] == 0x4E &&
+                icoBytes[imageOffset + 3] == 0x47)
+            {
+                var score = width * height;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = new byte[bytesInRes];
+                    Buffer.BlockCopy(icoBytes, imageOffset, best, 0, bytesInRes);
+                }
+            }
+        }
+
+        if (best is not null)
+        {
+            pngBytes = best;
+            return true;
+        }
+
+        return false;
+    }
+
     private static bool TryConvertAndResizeToPng(byte[] rawBytes, int maxDimension, out byte[] pngBytes)
     {
         pngBytes = [];
         try
         {
-            using var inputMs = new MemoryStream(rawBytes);
+            var normalizedInput = rawBytes;
+            if (IsIcoPayload(rawBytes) && TryExtractLargestPngFromIco(rawBytes, out var extractedPng))
+            {
+                normalizedInput = extractedPng;
+            }
+
+            using var inputMs = new MemoryStream(normalizedInput);
             Image? source = null;
             try
             {
-                if (rawBytes.Length >= 4 && rawBytes[0] == 0x00 && rawBytes[1] == 0x00 && rawBytes[2] == 0x01 && rawBytes[3] == 0x00)
+                if (IsIcoPayload(normalizedInput))
                 {
                     using var ico = new Icon(inputMs);
                     source = ico.ToBitmap();
@@ -745,8 +868,26 @@ public sealed partial class FaviconService
     private static void WriteBytesAtomic(string path, byte[] data)
     {
         var tmpPath = $"{path}.{Guid.NewGuid():N}.tmp";
-        File.WriteAllBytes(tmpPath, data);
-        File.Move(tmpPath, path, overwrite: true);
+        try
+        {
+            File.WriteAllBytes(tmpPath, data);
+            File.Move(tmpPath, path, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tmpPath))
+                {
+                    File.Delete(tmpPath);
+                }
+            }
+            catch
+            {
+            }
+
+            throw;
+        }
     }
 
     [GeneratedRegex("^[a-z0-9.-]+$")]

@@ -2,7 +2,7 @@
   <img src="src/AuthZ.App/Assets/appicon.png" width="96" alt="AuthZ Icon" />
 </p>
 
-<h1 align="center">AuthZ v1 (v1.0.0)</h1>
+<h1 align="center">AuthZ v1 (v1.0.1)</h1>
 
 <p align="center">
   Portable Windows desktop 2FA/OTP authenticator (TOTP/HOTP, QR scanner, Google Authenticator migration, DPAPI &amp; AES-256-GCM vault) built with .NET 10, Avalonia UI 12, and CommunityToolkit.Mvvm.
@@ -49,24 +49,24 @@
 
 ## Highlights
 
-- **RFC-Compliant TOTP & HOTP Engine:** Full support for **TOTP (RFC 6238)** and **HOTP (RFC 4226)** using `SHA-1`, `SHA-256`, or `SHA-512`, `6` or `8` digits, custom periods (`5–300s`), smooth real-time countdown rings with semantic warning colors, optional next-code preview, and one-click HOTP counter stepping.
+- **RFC-Compliant TOTP & HOTP Engine:** Full support for **TOTP (RFC 6238)** and **HOTP (RFC 4226)** using `SHA-1`, `SHA-256`, or `SHA-512`, `6`, `7`, or `8` digits, custom periods (`5–300s`), smooth real-time countdown rings with semantic warning colors, optional next-code preview, and one-click HOTP counter stepping.
 - **Offline Local QR Scanner (Screen, Snip Overlay, Clipboard & Image):** Capture QR codes directly from any monitor on your desktop (with automatic interactive drag-to-snip overlay fallback), paste QR screenshots or `otpauth://` URIs from the Windows clipboard, or open PNG/JPG/BMP/WebP/GIF files—100% locally with zero external network calls.
-- **Google Authenticator Migration & QR Export:** Built-in zero-dependency protobuf decoder and encoder for `otpauth-migration://offline?data=...`, plus per-account `otpauth://` QR generation and PNG export so you can move seamlessly between desktop and mobile devices.
-- **Service Favicons & Custom Account Icons:** Optional background Google Favicon grabber with portable offline cache (`data/icons/`), per-account custom Website/Domain override, custom local image icons (`data/icons/custom/`), privacy toggle in Settings, and automatic fallback to color-coded initial badges.
+- **Google Authenticator Migration & QR Export:** Built-in zero-dependency protobuf decoder and paginated multi-batch encoder for `otpauth-migration://offline?data=...`, plus per-account `otpauth://` QR generation and PNG export so you can move seamlessly between desktop and mobile devices.
+- **Service Favicons & Custom Account Icons:** Optional background Google Favicon grabber with portable offline cache (`data/icons/`), per-account custom Website/Domain override, custom local image icons (`data/icons/custom/`, automatically embedded in `.authz` backups), privacy toggle in Settings, and automatic fallback to color-coded initial badges.
 - **Layered Encryption & Cross-PC Backups:** Protects `data/vault.dat` using **Windows DPAPI (`CurrentUser`)** out of the box, with optional **Master Passphrase Lock** (**AES-256-GCM + PBKDF2-SHA256**, 310,000 iterations), idle auto-lock, lock-on-minimize, and portable **`.authz`** encrypted backup/restore (merge or replace).
 - **Privacy-First Desktop Experience:** Includes **Privacy Mode** (mask all codes until revealed or copied), **Auto-Clear Clipboard** with live countdown indicator, automatic secret redaction (`SecretRedactor`) across UI/file/crash logs, single-instance named Mutex guard, multi-monitor `window-state.json` persistence, `ForceSmoothAnimations` override, and GitHub Releases self-updater with `.sha256` verification.
 
 ## Supported Capabilities
 
-- **OTP Standards:** TOTP (RFC 6238), HOTP (RFC 4226), `SHA1` / `SHA256` / `SHA512`, 6 or 8 digits, custom periods, RFC 4648 Base32 normalization & validation.
-- **Account Organization:** Collections / Groups (`General`, `Work`, `Personal`, `Finance`, `DevOps`, or custom), Pinning, instant search (`Ctrl+F`), sort modes (`Pinned & Issuer`, `Issuer A-Z`, `Recently Used`, `Recently Added`), optional service favicons & custom local account icons, color-coded accent badges, and notes.
+- **OTP Standards:** TOTP (RFC 6238), HOTP (RFC 4226), `SHA1` / `SHA256` / `SHA512`, 6, 7, or 8 digits, custom periods, RFC 4648 Base32 normalization & validation.
+- **Account Organization:** Collections / Groups (`General`, `Work`, `Personal`, `Finance`, `DevOps`, or custom), Pinning, Compact Card Layout toggle, instant search (`Ctrl+F`), sort modes (`Pinned & Issuer`, `Issuer A-Z`, `Recently Used`, `Recently Added`), optional service favicons & custom local account icons, color-coded accent badges, and notes.
 - **Import & Export:** Manual add/edit with live OTP preview & random secret generator, `otpauth://totp/...` & `otpauth://hotp/...` URI import/export, Google Authenticator `otpauth-migration://` multi-account import/export, Screen/Clipboard/Image QR scanning, and `.authz` AES-256-GCM portable backups.
 - **Keyboard Shortcuts:** `Ctrl+F` (focus search), `Ctrl+N` (add account), `Ctrl+P` (toggle Privacy Mode), `Ctrl+L` (lock vault), `Esc` (close active modal).
 - **Portable Updater:** Checks GitHub Releases API (manual & optional startup check), downloads `AuthZ.exe`, verifies `AuthZ.exe.sha256`, atomically replaces the executable with `.bak` rollback without touching `data/`, and relaunches cleanly.
 
 ## Portable Setup & Directory Layout
 
-Download `AuthZ.exe` (or extract `AuthZ-v1.0.0-win-x64-portable.zip`) into any writable folder and run it directly:
+Download `AuthZ.exe` (or extract `AuthZ-v1.0.1-win-x64-portable.zip`) into any writable folder and run it directly:
 
 ```text
 AuthZ/

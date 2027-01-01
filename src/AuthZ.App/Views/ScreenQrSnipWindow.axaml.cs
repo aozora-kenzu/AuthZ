@@ -53,6 +53,8 @@ public partial class ScreenQrSnipWindow : Window
         {
             _monitorBitmap?.Dispose();
             _monitorBitmap = null;
+            // Pastikan SelectRegionAsync tidak pernah hang jika jendela snip ditutup via Alt+F4 / sistem
+            _onCompleted(null);
         };
     }
 

@@ -66,11 +66,13 @@ public sealed class OtpEngineTests
     }
 
     [Fact]
-    public void FormatCode_FormatsSixAndEightDigits()
+    public void FormatCode_FormatsSixSevenAndEightDigits()
     {
         Assert.Equal("123 456", OtpEngine.FormatCode("123456"));
+        Assert.Equal("123 4567", OtpEngine.FormatCode("1234567"));
         Assert.Equal("1234 5678", OtpEngine.FormatCode("12345678"));
         Assert.Equal("*** ***", OtpEngine.MaskCode(6));
+        Assert.Equal("*** ****", OtpEngine.MaskCode(7));
         Assert.Equal("**** ****", OtpEngine.MaskCode(8));
     }
 }

@@ -182,7 +182,7 @@ public static class OtpAuthUriParser
             {
                 hash = (hash * 31) + ch;
             }
-            return palette[Math.Abs(hash) % palette.Length];
+            return palette[(hash & int.MaxValue) % palette.Length];
         }
     }
 

@@ -176,6 +176,10 @@
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="Opacity" Value="0.45" />
   </Style>
+  <Style Selector="Button.gh-icon.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="#172334" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBlue}" />
+  </Style>
 
   <!-- Tombol teks kode OTP transparan tanpa background abu-abu FluentTheme -->
   <Style Selector="Button.otp-code-btn">
@@ -226,7 +230,7 @@
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0,0,0,2" />
     <Setter Property="CornerRadius" Value="0" />
-    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="Padding" Value="10,8" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
@@ -280,10 +284,90 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Padding" Value="14" />
+    <Setter Property="Margin" Value="0,0,12,12" />
   </Style>
   <Style Selector="Border.otp-card:pointerover">
     <Setter Property="BorderBrush" Value="{StaticResource GhBlue}" />
     <Setter Property="Background" Value="#1a2029" />
+  </Style>
+  <Style Selector="Border.otp-code-box">
+    <Setter Property="Padding" Value="12,10" />
+    <Setter Property="Margin" Value="0,12,0,10" />
+  </Style>
+  <Style Selector="TextBlock.otp-code-text">
+    <Setter Property="FontSize" Value="24" />
+    <Setter Property="LetterSpacing" Value="2" />
+  </Style>
+  <Style Selector="TextBlock.otp-issuer-text">
+    <Setter Property="FontSize" Value="13.5" />
+  </Style>
+  <Style Selector="Grid.otp-avatar">
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="36" />
+    <Setter Property="Margin" Value="0,0,10,0" />
+  </Style>
+  <Style Selector="Border.otp-avatar-box">
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="36" />
+  </Style>
+  <Style Selector="Image.otp-avatar-img">
+    <Setter Property="Width" Value="22" />
+    <Setter Property="Height" Value="22" />
+  </Style>
+  <Style Selector="Grid.otp-ring-host">
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="36" />
+  </Style>
+
+  <!-- Mode Compact Card Layout -->
+  <Style Selector="ItemsControl.compact Border.otp-card">
+    <Setter Property="Padding" Value="10,9" />
+    <Setter Property="Margin" Value="0,0,8,8" />
+  </Style>
+  <Style Selector="ItemsControl.compact Border.otp-code-box">
+    <Setter Property="Padding" Value="9,6" />
+    <Setter Property="Margin" Value="0,8,0,6" />
+  </Style>
+  <Style Selector="ItemsControl.compact TextBlock.otp-code-text">
+    <Setter Property="FontSize" Value="19" />
+    <Setter Property="LetterSpacing" Value="1.4" />
+  </Style>
+  <Style Selector="ItemsControl.compact TextBlock.otp-issuer-text">
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+  <Style Selector="ItemsControl.compact Grid.otp-avatar">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Margin" Value="0,0,8,0" />
+  </Style>
+  <Style Selector="ItemsControl.compact Border.otp-avatar-box">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+  </Style>
+  <Style Selector="ItemsControl.compact Image.otp-avatar-img">
+    <Setter Property="Width" Value="18" />
+    <Setter Property="Height" Value="18" />
+  </Style>
+  <Style Selector="ItemsControl.compact Grid.otp-ring-host">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+  </Style>
+
+  <!-- Accent Color Swatch di Modal Editor -->
+  <Style Selector="Button.accent-swatch">
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="13" />
+    <Setter Property="BorderBrush" Value="{StaticResource GhBorderMain}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.accent-swatch.selected">
+    <Setter Property="BorderBrush" Value="#ffffff" />
+    <Setter Property="BorderThickness" Value="2.5" />
   </Style>
 
   <!-- Link tanpa garis bawah untuk dialog About -->

@@ -10,6 +10,9 @@ public static class ClipboardImageHelper
     private const uint CfDib = 8;
     private const uint CfBitmap = 2;
     private const uint CfUnicodeText = 13;
+    private const ulong MaxClipboardImageBytes = 64UL * 1024 * 1024; // 64 MB batas aman
+    private const int BiBitfields = 3;
+    private const int BiAlphaBitfields = 6;
 
     public static bool TryGetClipboardImageBytes(out byte[] pngBytes)
     {
@@ -135,12 +138,13 @@ public static class ClipboardImageHelper
 
     private static byte[]? CopyGlobalMemory(IntPtr hGlobal)
     {
-        var size = (int)GlobalSize(hGlobal);
-        if (size <= 0)
+        var rawSize = GlobalSize(hGlobal).ToUInt64();
+        if (rawSize == 0 || rawSize > MaxClipboardImageBytes)
         {
             return null;
         }
 
+        var size = (int)rawSize;
         var ptr = GlobalLock(hGlobal);
         if (ptr == IntPtr.Zero)
         {
@@ -159,13 +163,43 @@ public static class ClipboardImageHelper
         }
     }
 
-    private static byte[] WrapDibAsBmp(byte[] dibBytes)
+    internal static byte[] WrapDibAsBmp(byte[] dibBytes)
     {
+        if (dibBytes.Length < 40)
+        {
+            throw new InvalidDataException("Clipboard DIB payload is too small.");
+        }
+
         var headerSize = BitConverter.ToInt32(dibBytes, 0);
+        if (headerSize < 40 || headerSize > dibBytes.Length)
+        {
+            throw new InvalidDataException("Invalid BITMAPINFOHEADER size in clipboard DIB.");
+        }
+
         var bpp = BitConverter.ToInt16(dibBytes, 14);
+        var compression = BitConverter.ToInt32(dibBytes, 16);
         var colorsUsed = BitConverter.ToInt32(dibBytes, 32);
-        var paletteSize = bpp <= 8 ? ((colorsUsed == 0 ? (1 << bpp) : colorsUsed) * 4) : 0;
-        var pixelOffset = 14 + headerSize + paletteSize;
+
+        var paletteSize = bpp <= 8
+            ? ((colorsUsed == 0 ? (1 << Math.Max(0, (int)bpp)) : Math.Max(0, colorsUsed)) * 4)
+            : 0;
+
+        // Untuk BITMAPINFOHEADER (40 byte) dengan BI_BITFIELDS (3) / BI_ALPHABITFIELDS (6),
+        // terdapat 3 DWORD (12 byte) atau 4 DWORD (16 byte) color mask tambahan sebelum data piksel
+        var colorMasksSize = 0;
+        if (headerSize == 40 && (bpp == 16 || bpp == 32))
+        {
+            if (compression == BiBitfields)
+            {
+                colorMasksSize = 12;
+            }
+            else if (compression == BiAlphaBitfields)
+            {
+                colorMasksSize = 16;
+            }
+        }
+
+        var pixelOffset = 14 + headerSize + paletteSize + colorMasksSize;
         var fileSize = 14 + dibBytes.Length;
 
         var bmp = new byte[fileSize];

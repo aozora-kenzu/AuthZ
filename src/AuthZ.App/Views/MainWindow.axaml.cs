@@ -1,3 +1,5 @@
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -8,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AuthZ.App.ViewModels;
 using AuthZ.Core.Models;
 
@@ -19,6 +22,13 @@ public partial class MainWindow : Window
     private bool _isRestoringState;
     private bool _isScanningScreen;
     private WindowState _windowStateBeforeScan = WindowState.Normal;
+
+    // Simpan dimensi & posisi Normal terakhir agar menutup saat Maximized tidak menimpa ukuran normal
+    private bool _hasNormalBounds;
+    private int _lastNormalX;
+    private int _lastNormalY;
+    private double _lastNormalWidth = 1120;
+    private double _lastNormalHeight = 740;
 
     public MainWindow() : this(null)
     {
@@ -33,13 +43,25 @@ public partial class MainWindow : Window
         if (_vm is not null)
         {
             WireViewCallbacks(_vm);
+            _vm.PropertyChanged += OnViewModelPropertyChanged;
+            _vm.LogEntries.CollectionChanged += OnLogEntriesCollectionChanged;
         }
 
         Opened += OnWindowOpened;
         Closing += OnWindowClosing;
+        Closed += OnWindowClosed;
+        PositionChanged += OnWindowPositionChanged;
         PropertyChanged += OnWindowPropertyChanged;
-        PointerPressed += (_, _) => _vm?.RecordUserActivity();
-        KeyDown += OnGlobalKeyDown;
+
+        // Gunakan Tunneling + handledEventsToo agar klik tombol/ketikan di TextBox tetap mereset timer Auto-Lock
+        AddHandler(PointerPressedEvent, (_, _) => _vm?.RecordUserActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, (_, _) => _vm?.RecordUserActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, OnGlobalKeyDown, RoutingStrategies.Tunnel);
+
+        if (VaultCardsScrollViewer is not null)
+        {
+            VaultCardsScrollViewer.SizeChanged += (_, _) => UpdateResponsiveCardWidth();
+        }
     }
 
     private void WireViewCallbacks(MainWindowViewModel vm)
@@ -275,11 +297,22 @@ public partial class MainWindow : Window
     {
         Dispatcher.UIThread.Post(() =>
         {
+            var hwnd = OperatingSystem.IsWindows() ? (TryGetPlatformHandle()?.Handle ?? IntPtr.Zero) : IntPtr.Zero;
+            if (hwnd != IntPtr.Zero)
+            {
+                ShowWindow(hwnd, SwShow);
+            }
+            else
+            {
+                Show();
+            }
+
             if (WindowState == WindowState.Minimized)
             {
                 WindowState = WindowState.Normal;
             }
 
+            Opacity = 1;
             Topmost = true;
             Activate();
             Topmost = false;
@@ -290,18 +323,147 @@ public partial class MainWindow : Window
     private void OnWindowOpened(object? sender, EventArgs e)
     {
         RestoreWindowState();
+        SyncWindowStateToViewModel();
+        UpdateResponsiveCardWidth();
+
+        if (_vm?.IsVaultLocked == true)
+        {
+            FocusUnlockPassphraseBox();
+        }
     }
 
     private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
     {
+        _vm?.FlushPendingVaultSaveSync();
         PersistWindowState();
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        if (_vm is not null)
+        {
+            _vm.PropertyChanged -= OnViewModelPropertyChanged;
+            _vm.LogEntries.CollectionChanged -= OnLogEntriesCollectionChanged;
+        }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_vm is null)
+        {
+            return;
+        }
+
+        if (e.PropertyName == nameof(MainWindowViewModel.IsVaultLocked) && _vm.IsVaultLocked)
+        {
+            FocusUnlockPassphraseBox();
+        }
+        else if (e.PropertyName == nameof(MainWindowViewModel.CompactCards) ||
+                 e.PropertyName == nameof(MainWindowViewModel.IsSidebarVisible))
+        {
+            Dispatcher.UIThread.Post(UpdateResponsiveCardWidth, DispatcherPriority.Background);
+        }
+        else if (e.PropertyName == nameof(MainWindowViewModel.IsLogsPanelVisible) && _vm.IsLogsPanelVisible)
+        {
+            Dispatcher.UIThread.Post(() => LogsScrollViewer?.ScrollToEnd(), DispatcherPriority.Background);
+        }
+    }
+
+    private void OnLogEntriesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_vm?.IsLogsPanelVisible == true && e.Action == NotifyCollectionChangedAction.Add)
+        {
+            Dispatcher.UIThread.Post(() => LogsScrollViewer?.ScrollToEnd(), DispatcherPriority.Background);
+        }
+    }
+
+    private void FocusUnlockPassphraseBox()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            UnlockPassphraseBox?.Focus();
+        }, DispatcherPriority.Input);
+    }
+
+    private void OnWindowPositionChanged(object? sender, PixelPointEventArgs e)
+    {
+        CaptureNormalBoundsIfApplicable();
     }
 
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == WindowStateProperty && WindowState == WindowState.Minimized && !_isScanningScreen)
+        if (e.Property == WindowStateProperty)
         {
-            _vm?.HandleWindowMinimized();
+            SyncWindowStateToViewModel();
+            if (WindowState == WindowState.Minimized && !_isScanningScreen)
+            {
+                _vm?.HandleWindowMinimized();
+            }
+            else if (WindowState == WindowState.Normal)
+            {
+                CaptureNormalBoundsIfApplicable();
+            }
+        }
+        else if (e.Property == WidthProperty || e.Property == HeightProperty || e.Property == BoundsProperty)
+        {
+            CaptureNormalBoundsIfApplicable();
+        }
+    }
+
+    private void SyncWindowStateToViewModel()
+    {
+        if (_vm is not null)
+        {
+            _vm.IsWindowMaximized = WindowState == WindowState.Maximized;
+        }
+    }
+
+    private void CaptureNormalBoundsIfApplicable()
+    {
+        if (_isRestoringState || WindowState != WindowState.Normal)
+        {
+            return;
+        }
+
+        if (double.IsNaN(Width) || double.IsNaN(Height) || Width < MinWidth || Height < MinHeight)
+        {
+            return;
+        }
+
+        _lastNormalX = Position.X;
+        _lastNormalY = Position.Y;
+        _lastNormalWidth = Width;
+        _lastNormalHeight = Height;
+        _hasNormalBounds = true;
+    }
+
+    private void UpdateResponsiveCardWidth()
+    {
+        if (_vm is null || VaultCardsScrollViewer is null)
+        {
+            return;
+        }
+
+        var viewportWidth = VaultCardsScrollViewer.Bounds.Width;
+        if (viewportWidth <= 0)
+        {
+            return;
+        }
+
+        var compact = _vm.CompactCards;
+        // Kurangi padding horizontal (16 kiri + 16 kanan) dan sedikit ruang scrollbar vertikal
+        var available = Math.Max(260, viewportWidth - 44);
+        var minCardWidth = compact ? 256.0 : 308.0;
+        var gap = compact ? 8.0 : 12.0;
+
+        var columns = Math.Max(1, (int)Math.Floor((available + gap) / (minCardWidth + gap)));
+        var rawWidth = Math.Floor((available - ((columns - 1) * gap)) / columns);
+        var maxCardWidth = compact ? 420.0 : 540.0;
+        var finalWidth = Math.Clamp(rawWidth, minCardWidth, maxCardWidth);
+
+        if (Math.Abs(_vm.CardWidth - finalWidth) >= 1.0)
+        {
+            _vm.CardWidth = finalWidth;
         }
     }
 
@@ -315,6 +477,7 @@ public partial class MainWindow : Window
         var saved = _vm.LoadWindowState();
         if (saved is null)
         {
+            CaptureNormalBoundsIfApplicable();
             return;
         }
 
@@ -342,6 +505,12 @@ public partial class MainWindow : Window
                 Position = targetPoint;
             }
 
+            _lastNormalX = isVisibleOnAnyScreen ? targetPoint.X : Position.X;
+            _lastNormalY = isVisibleOnAnyScreen ? targetPoint.Y : Position.Y;
+            _lastNormalWidth = width;
+            _lastNormalHeight = height;
+            _hasNormalBounds = true;
+
             if (saved.IsMaximized)
             {
                 WindowState = WindowState.Maximized;
@@ -360,19 +529,40 @@ public partial class MainWindow : Window
             return;
         }
 
+        var isMaximized = WindowState == WindowState.Maximized;
+        var useSavedNormal = (isMaximized || WindowState == WindowState.Minimized) && _hasNormalBounds;
+
         var state = new WindowStateModel
         {
-            X = Position.X,
-            Y = Position.Y,
-            Width = Width,
-            Height = Height,
-            IsMaximized = WindowState == WindowState.Maximized
+            X = useSavedNormal ? _lastNormalX : Position.X,
+            Y = useSavedNormal ? _lastNormalY : Position.Y,
+            Width = useSavedNormal ? _lastNormalWidth : Width,
+            Height = useSavedNormal ? _lastNormalHeight : Height,
+            IsMaximized = isMaximized
         };
         _vm.SaveWindowState(state);
     }
 
+    private static bool IsInteractiveTitleBarChild(object? source)
+    {
+        for (var current = source as Visual; current is not null; current = current.GetVisualParent())
+        {
+            if (current is Button or TextBox or ComboBox)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void TitleBar_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (IsInteractiveTitleBarChild(e.Source))
+        {
+            return;
+        }
+
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             BeginMoveDrag(e);
@@ -381,6 +571,11 @@ public partial class MainWindow : Window
 
     private void TitleBar_DoubleTapped(object? sender, TappedEventArgs e)
     {
+        if (IsInteractiveTitleBarChild(e.Source))
+        {
+            return;
+        }
+
         ToggleMaximize();
     }
 
@@ -417,7 +612,6 @@ public partial class MainWindow : Window
 
     private void OnGlobalKeyDown(object? sender, KeyEventArgs e)
     {
-        _vm?.RecordUserActivity();
         if (_vm is null)
         {
             return;
@@ -431,7 +625,8 @@ public partial class MainWindow : Window
             if (_vm.IsAboutModalOpen) { _vm.CloseAboutModalCommand.Execute(null); e.Handled = true; return; }
         }
 
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && !_vm.IsVaultLocked)
+        // Blokir shortcut global saat vault terkunci atau ada modal aktif
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && !_vm.IsVaultLocked && !_vm.HasAnyModalOpen)
         {
             switch (e.Key)
             {

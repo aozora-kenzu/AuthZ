@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using AuthZ.Core.Icons;
@@ -6,6 +8,35 @@ using AuthZ.Core.Models;
 using AuthZ.Core.Otp;
 
 namespace AuthZ.App.ViewModels;
+
+// Cache thread-safe untuk ImmutableSolidColorBrush agar tidak mengalokasi SolidColorBrush berulang atau lintas thread
+internal static class CachedBrushes
+{
+    private static readonly ConcurrentDictionary<string, IBrush> SolidCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, IBrush> SoftCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public static IBrush FromHex(string? hex, string fallbackHex = "#58a6ff")
+    {
+        var key = string.IsNullOrWhiteSpace(hex) ? fallbackHex : hex.Trim();
+        return SolidCache.GetOrAdd(key, k =>
+        {
+            try { return new ImmutableSolidColorBrush(Color.Parse(k)); }
+            catch { return new ImmutableSolidColorBrush(Color.Parse(fallbackHex)); }
+        });
+    }
+
+    public static IBrush SoftFromHex(string? hex, byte alpha = 34, string fallbackHex = "#58a6ff")
+    {
+        var key = $"{(string.IsNullOrWhiteSpace(hex) ? fallbackHex : hex.Trim())}|{alpha}";
+        return SoftCache.GetOrAdd(key, _ =>
+        {
+            Color c;
+            try { c = Color.Parse(string.IsNullOrWhiteSpace(hex) ? fallbackHex : hex.Trim()); }
+            catch { c = Color.Parse(fallbackHex); }
+            return new ImmutableSolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+        });
+    }
+}
 
 public sealed partial class OtpAccountItemViewModel : ObservableObject
 {
@@ -90,10 +121,10 @@ public sealed partial class OtpAccountItemViewModel : ObservableObject
 
     public IBrush PinIconBrush => IsPinned ? YellowBrush : MutedBrush;
 
-    private static readonly IBrush RedBrush = new SolidColorBrush(Color.Parse("#f85149"));
-    private static readonly IBrush YellowBrush = new SolidColorBrush(Color.Parse("#e3b341"));
-    private static readonly IBrush SecondaryBrush = new SolidColorBrush(Color.Parse("#8b949e"));
-    private static readonly IBrush MutedBrush = new SolidColorBrush(Color.Parse("#7d8590"));
+    private static readonly IBrush RedBrush = CachedBrushes.FromHex("#f85149");
+    private static readonly IBrush YellowBrush = CachedBrushes.FromHex("#e3b341");
+    private static readonly IBrush SecondaryBrush = CachedBrushes.FromHex("#8b949e");
+    private static readonly IBrush MutedBrush = CachedBrushes.FromHex("#7d8590");
 
     public OtpAccountItemViewModel(OtpAccount model, bool privacyMode, bool showNextCode)
     {
@@ -101,18 +132,8 @@ public sealed partial class OtpAccountItemViewModel : ObservableObject
         IsPrivacyActive = privacyMode;
         ShowNextCode = showNextCode;
 
-        Color accentColor;
-        try
-        {
-            accentColor = Color.Parse(string.IsNullOrWhiteSpace(model.AccentHex) ? "#58a6ff" : model.AccentHex);
-        }
-        catch
-        {
-            accentColor = Color.Parse("#58a6ff");
-        }
-
-        AccentBrush = new SolidColorBrush(accentColor);
-        AccentSoftBrush = new SolidColorBrush(Color.FromArgb(34, accentColor.R, accentColor.G, accentColor.B));
+        AccentBrush = CachedBrushes.FromHex(model.AccentHex);
+        AccentSoftBrush = CachedBrushes.SoftFromHex(model.AccentHex);
 
         RefreshCode(DateTimeOffset.UtcNow);
     }
@@ -179,14 +200,7 @@ public sealed partial class GroupFilterItem : ObservableObject
     [ObservableProperty] private int _count;
     [ObservableProperty] private bool _isSelected;
 
-    public IBrush IconBrush
-    {
-        get
-        {
-            try { return new SolidColorBrush(Color.Parse(IconColorHex)); }
-            catch { return new SolidColorBrush(Color.Parse("#8b949e")); }
-        }
-    }
+    public IBrush IconBrush => CachedBrushes.FromHex(IconColorHex, "#8b949e");
 }
 
 public sealed class ToastNotification
@@ -195,18 +209,33 @@ public sealed class ToastNotification
     public string Title { get; init; } = string.Empty;
     public string Message { get; init; } = string.Empty;
     public string IconName { get; init; } = "information-circle";
-    public IBrush AccentBrush { get; init; } = new SolidColorBrush(Color.Parse("#58a6ff"));
+    public IBrush AccentBrush { get; init; } = CachedBrushes.FromHex("#58a6ff");
 }
 
-public sealed class AccentOption
+public sealed partial class AccentOption : ObservableObject
 {
     public string Name { get; init; } = string.Empty;
     public string Hex { get; init; } = "#58a6ff";
-    public IBrush Brush => new SolidColorBrush(Color.Parse(Hex));
+    [ObservableProperty] private bool _isSelected;
+    public IBrush Brush => CachedBrushes.FromHex(Hex);
 }
 
 public sealed partial class AccountEditorState : ObservableObject
 {
+    public static int DigitsToIndex(int digits) => digits switch
+    {
+        7 => 1,
+        8 => 2,
+        _ => 0
+    };
+
+    public static int IndexToDigits(int index) => index switch
+    {
+        1 => 7,
+        2 => 8,
+        _ => 6
+    };
+
     [ObservableProperty] private bool _isEditMode;
     [ObservableProperty] private string _accountId = string.Empty;
     [ObservableProperty] private string _issuer = string.Empty;
@@ -214,7 +243,7 @@ public sealed partial class AccountEditorState : ObservableObject
     [ObservableProperty] private string _secretBase32 = string.Empty;
     [ObservableProperty] private int _typeIndex; // 0 = TOTP, 1 = HOTP
     [ObservableProperty] private int _algorithmIndex; // 0 = SHA1, 1 = SHA256, 2 = SHA512
-    [ObservableProperty] private int _digitsIndex; // 0 = 6, 1 = 8
+    [ObservableProperty] private int _digitsIndex; // 0 = 6, 1 = 7, 2 = 8
     [ObservableProperty] private string _periodText = "30";
     [ObservableProperty] private string _counterText = "0";
     [ObservableProperty] private string _group = "General";
@@ -275,25 +304,8 @@ public sealed partial class AccountEditorState : ObservableObject
         }
     }
 
-    public IBrush PreviewAccentBrush
-    {
-        get
-        {
-            try { return new SolidColorBrush(Color.Parse(string.IsNullOrWhiteSpace(AccentHex) ? "#58a6ff" : AccentHex)); }
-            catch { return new SolidColorBrush(Color.Parse("#58a6ff")); }
-        }
-    }
-
-    public IBrush PreviewAccentSoftBrush
-    {
-        get
-        {
-            Color c;
-            try { c = Color.Parse(string.IsNullOrWhiteSpace(AccentHex) ? "#58a6ff" : AccentHex); }
-            catch { c = Color.Parse("#58a6ff"); }
-            return new SolidColorBrush(Color.FromArgb(34, c.R, c.G, c.B));
-        }
-    }
+    public IBrush PreviewAccentBrush => CachedBrushes.FromHex(AccentHex);
+    public IBrush PreviewAccentSoftBrush => CachedBrushes.SoftFromHex(AccentHex);
 
     partial void OnIssuerChanged(string value)
     {
@@ -364,7 +376,7 @@ public sealed partial class AccountEditorState : ObservableObject
 
         try
         {
-            var digits = DigitsIndex == 1 ? 8 : 6;
+            var digits = IndexToDigits(DigitsIndex);
             var alg = AlgorithmIndex switch
             {
                 1 => OtpAlgorithm.Sha256,

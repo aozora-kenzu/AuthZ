@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using AuthZ.Core.Icons;
 using AuthZ.Core.Models;
 using AuthZ.Core.Security;
 
@@ -122,7 +123,54 @@ public sealed class VaultStore
 
     public byte[] ExportEncryptedBackup(OtpVault vault, string backupPassphrase)
     {
-        var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(vault, JsonOptions);
+        var exportPayload = new OtpVault
+        {
+            SchemaVersion = vault.SchemaVersion,
+            Accounts = vault.Accounts.Select(a => a.Clone()).ToList(),
+            Groups = [.. vault.Groups],
+            UpdatedAtUtc = vault.UpdatedAtUtc
+        };
+
+        var customIcons = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var acc in exportPayload.Accounts)
+        {
+            if (string.IsNullOrWhiteSpace(acc.CustomIconFileName))
+            {
+                continue;
+            }
+
+            var safeName = Path.GetFileName(acc.CustomIconFileName);
+            if (string.IsNullOrWhiteSpace(safeName) || customIcons.ContainsKey(safeName))
+            {
+                continue;
+            }
+
+            var iconPath = _paths.GetCustomIconPath(safeName);
+            if (!File.Exists(iconPath))
+            {
+                continue;
+            }
+
+            try
+            {
+                var bytes = File.ReadAllBytes(iconPath);
+                if (bytes.Length is > 0 and <= 2 * 1024 * 1024 && FaviconService.IsValidImagePayload(bytes))
+                {
+                    customIcons[safeName] = Convert.ToBase64String(bytes);
+                }
+            }
+            catch
+            {
+                // Lewati file ikon yang tidak dapat dibaca agar backup tetap berjalan
+            }
+        }
+
+        if (customIcons.Count > 0)
+        {
+            exportPayload.EmbeddedCustomIcons = customIcons;
+        }
+
+        var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(exportPayload, JsonOptions);
         return VaultCryptoService.EncryptWithPassphrase(jsonBytes, backupPassphrase);
     }
 
@@ -131,6 +179,35 @@ public sealed class VaultStore
         var jsonBytes = VaultCryptoService.DecryptWithPassphrase(backupBytes, backupPassphrase);
         var vault = JsonSerializer.Deserialize<OtpVault>(jsonBytes, JsonOptions)
             ?? throw new InvalidDataException("Backup file does not contain a valid AuthZ vault.");
+
+        if (vault.EmbeddedCustomIcons is { Count: > 0 })
+        {
+            _paths.EnsureDirectories();
+            foreach (var kvp in vault.EmbeddedCustomIcons)
+            {
+                var safeName = Path.GetFileName(kvp.Key);
+                if (string.IsNullOrWhiteSpace(safeName) || string.IsNullOrWhiteSpace(kvp.Value))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var bytes = Convert.FromBase64String(kvp.Value);
+                    if (bytes.Length is > 0 and <= 2 * 1024 * 1024 && FaviconService.IsValidImagePayload(bytes))
+                    {
+                        WriteBytesAtomic(_paths.GetCustomIconPath(safeName), bytes);
+                    }
+                }
+                catch
+                {
+                    // Abaikan entry ikon rusak agar restore akun tetap sukses
+                }
+            }
+
+            vault.EmbeddedCustomIcons = null;
+        }
+
         EnsureDefaultGroups(vault);
         return vault;
     }
@@ -247,14 +324,50 @@ public sealed class VaultStore
     private static void WriteBytesAtomic(string path, byte[] data)
     {
         var tmpPath = $"{path}.{Guid.NewGuid():N}.tmp";
-        File.WriteAllBytes(tmpPath, data);
-        File.Move(tmpPath, path, overwrite: true);
+        try
+        {
+            File.WriteAllBytes(tmpPath, data);
+            File.Move(tmpPath, path, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tmpPath))
+                {
+                    File.Delete(tmpPath);
+                }
+            }
+            catch
+            {
+            }
+
+            throw;
+        }
     }
 
     private static void WriteTextAtomic(string path, string text)
     {
         var tmpPath = $"{path}.{Guid.NewGuid():N}.tmp";
-        File.WriteAllText(tmpPath, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        File.Move(tmpPath, path, overwrite: true);
+        try
+        {
+            File.WriteAllText(tmpPath, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(tmpPath, path, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tmpPath))
+                {
+                    File.Delete(tmpPath);
+                }
+            }
+            catch
+            {
+            }
+
+            throw;
+        }
     }
 }

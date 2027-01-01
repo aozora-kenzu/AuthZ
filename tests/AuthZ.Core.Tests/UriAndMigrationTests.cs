@@ -76,4 +76,49 @@ public sealed class UriAndMigrationTests
         Assert.Equal(8, decoded[1].Digits);
         Assert.Equal(42, decoded[1].Counter);
     }
+
+    [Fact]
+    public void GoogleMigrationParser_EncodesMultipleBatchesAboveTenAccounts()
+    {
+        var accounts = Enumerable.Range(1, 23).Select(i => new OtpAccount
+        {
+            Issuer = $"Service{i}",
+            AccountName = $"user{i}@example.com",
+            SecretBase32 = "JBSWY3DPEHPK3PXP",
+            Type = OtpType.Totp,
+            Algorithm = OtpAlgorithm.Sha1,
+            Digits = 6
+        }).ToList();
+
+        var batches = GoogleMigrationParser.EncodeMigrationBatches(accounts, maxPerBatch: 10);
+        Assert.Equal(3, batches.Count);
+        Assert.Equal(10, batches[0].Count);
+        Assert.Equal(10, batches[1].Count);
+        Assert.Equal(3, batches[2].Count);
+        Assert.Equal(1, batches[0].FirstAccountNumber);
+        Assert.Equal(11, batches[1].FirstAccountNumber);
+        Assert.Equal(21, batches[2].FirstAccountNumber);
+
+        var decodedAll = new List<OtpAccount>();
+        foreach (var batch in batches)
+        {
+            Assert.True(GoogleMigrationParser.TryParse(batch.Uri, out var parsed, out var err), err);
+            decodedAll.AddRange(parsed);
+        }
+
+        Assert.Equal(23, decodedAll.Count);
+        Assert.Equal("Service1", decodedAll[0].Issuer);
+        Assert.Equal("Service23", decodedAll[22].Issuer);
+    }
+
+    [Fact]
+    public void OtpAuthUriParser_PickAccentHex_ReturnsValidPaletteColor()
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            var hex = OtpAuthUriParser.PickAccentHex($"Issuer-{i}", $"acct-{i}@example.com");
+            Assert.StartsWith("#", hex);
+            Assert.Equal(7, hex.Length);
+        }
+    }
 }

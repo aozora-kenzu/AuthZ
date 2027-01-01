@@ -85,6 +85,9 @@ public sealed class OtpVault
     public List<OtpAccount> Accounts { get; set; } = [];
     public List<string> Groups { get; set; } = ["General", "Work", "Personal", "Finance", "DevOps"];
     public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? EmbeddedCustomIcons { get; set; }
 }
 
 public sealed class AppSettings

@@ -1,8 +1,8 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
-using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -49,13 +49,25 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private OtpVault _vault = new();
     private AppSettings _settings = new();
     private string? _activeMasterPassphrase;
-    private string? _lastCopiedOtp;
+    private string? _lastCopiedSecret;
+    private string _lastCopiedLabel = "OTP code";
     private DateTimeOffset _clipboardClearAtUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _lastUserActivityUtc = DateTimeOffset.UtcNow;
     private UpdateCheckResult? _latestUpdateResult;
     private byte[]? _currentQrPngBytes;
+    private IReadOnlyList<GoogleMigrationBatch>? _qrMigrationBatches;
+    private int _qrMigrationBatchIndex;
     private bool _isLoadingSettings;
+    private bool _isUpdatingMotionFlags;
     private bool _disposed;
+
+    // Antrean penyimpanan vault latar belakang agar PBKDF2-SHA256 310k iterasi tidak memblokir UI thread
+    private readonly object _vaultSaveSync = new();
+    private OtpVault? _pendingSaveSnapshot;
+    private string? _pendingSavePassphrase;
+    private bool _hasPendingSave;
+    private CancellationTokenSource? _saveDebounceCts;
+    private Task _vaultSaveWorker = Task.CompletedTask;
 
     // Callback dari View untuk operasi clipboard, file dialog, minimize-before-screen-scan, snip region, dan shutdown
     public Func<string, Task>? SetClipboardTextAsync { get; set; }
@@ -121,6 +133,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private int _activeTabIndex; // 0 = Vault, 1 = Import/Export, 2 = Settings
     [ObservableProperty] private bool _isSidebarVisible = true;
     [ObservableProperty] private bool _isLogsPanelVisible;
+    [ObservableProperty] private bool _isWindowMaximized;
+    [ObservableProperty] private double _cardWidth = 372;
     [ObservableProperty] private string _searchQuery = string.Empty;
     [ObservableProperty] private string _selectedGroupKey = "__ALL__";
     [ObservableProperty] private int _selectedSortIndex;
@@ -140,6 +154,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     // Status Vault & Lock Screen
     [ObservableProperty] private bool _isVaultLocked;
     [ObservableProperty] private bool _isMasterLockEnabled;
+    [ObservableProperty] private bool _isUpdatingMasterLock;
     [ObservableProperty] private string _unlockPassphrase = string.Empty;
     [ObservableProperty] private string _unlockError = string.Empty;
     [ObservableProperty] private string _clipboardStatusText = string.Empty;
@@ -164,6 +179,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _qrModalSubtitle = string.Empty;
     [ObservableProperty] private string _qrModalPayloadUri = string.Empty;
     [ObservableProperty] private Bitmap? _qrModalBitmap;
+    [ObservableProperty] private bool _hasMultipleQrBatches;
+    [ObservableProperty] private string _qrBatchPageText = string.Empty;
+    [ObservableProperty] private bool _canGoPreviousQrBatch;
+    [ObservableProperty] private bool _canGoNextQrBatch;
     [ObservableProperty] private bool _isDeleteConfirmOpen;
     [ObservableProperty] private OtpAccountItemViewModel? _pendingDeleteAccount;
     [ObservableProperty] private bool _isAboutModalOpen;
@@ -172,6 +191,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isCheckingUpdate;
     [ObservableProperty] private bool _isDownloadingUpdate;
     [ObservableProperty] private bool _isUpdateAvailable;
+    [ObservableProperty] private bool _hasUpdateDownloadAsset;
     [ObservableProperty] private double _updateDownloadProgress;
     [ObservableProperty] private string _updateStatusText = "Not checked yet.";
     [ObservableProperty] private string _latestVersionText = string.Empty;
@@ -179,6 +199,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsVaultTabActive => ActiveTabIndex == 0;
     public bool IsImportTabActive => ActiveTabIndex == 1;
     public bool IsSettingsTabActive => ActiveTabIndex == 2;
+    public bool HasSearchQuery => !string.IsNullOrWhiteSpace(SearchQuery);
+    public bool HasAnyModalOpen => IsAccountEditorOpen || IsQrModalOpen || IsDeleteConfirmOpen || IsAboutModalOpen;
+    public bool CanUseWorkspaceControls => !IsVaultLocked && !HasAnyModalOpen;
+    public bool CanCheckForUpdates => !IsCheckingUpdate && !IsDownloadingUpdate;
+    public bool CanInstallUpdate => IsUpdateAvailable && HasUpdateDownloadAsset && !IsDownloadingUpdate;
+    public bool ShowOpenReleaseFallbackButton => IsUpdateAvailable && !HasUpdateDownloadAsset;
+    public string LatestReleaseUrl => _latestUpdateResult?.ReleaseUrl ?? PortableUpdaterService.ReleasesPageUrl;
     public bool HasNoFilteredAccounts => FilteredAccounts.Count == 0;
     public int TotalAccountCount => _vault.Accounts.Count;
     public string VaultProtectionLabel => IsMasterLockEnabled ? "AES-256-GCM Master Lock" : "Windows DPAPI (CurrentUser)";
@@ -205,7 +232,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var rawVer = Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString(3)
-            ?? "1.0.0";
+            ?? "1.0.1";
         AppVersion = PortableUpdaterService.NormalizeSemVer(rawVer);
         LatestVersionText = $"v{AppVersion}";
 
@@ -227,13 +254,36 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _idleTimer.Start();
 
         AppAnimationPolicy.PolicyChanged += OnAnimationPolicyChanged;
+        AttachEditorHandlers(Editor);
+        UpdateSelectedAccentOption(Editor.AccentHex);
 
         InitializeVaultOnStartup();
 
         if (CheckUpdatesOnStartup)
         {
-            _ = CheckForUpdatesInternalAsync(silentIfUpToDate: true);
+            RunBackgroundSafe(() => CheckForUpdatesInternalAsync(silentIfUpToDate: true), "Updater");
         }
+    }
+
+    private void RunBackgroundSafe(Func<Task> action, string category)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await action().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                if (!_disposed)
+                {
+                    AddLog("ERROR", category, $"Background task error: {ex.Message}");
+                }
+            }
+        });
     }
 
     public void RecordUserActivity()
@@ -383,21 +433,162 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _store.SaveSettings(_settings);
     }
 
-    private void PersistVault()
+    private OtpVault CreateVaultSnapshot()
     {
-        if (IsVaultLocked)
+        return new OtpVault
+        {
+            SchemaVersion = _vault.SchemaVersion,
+            Accounts = _vault.Accounts.Select(a => a.Clone()).ToList(),
+            Groups = [.. _vault.Groups],
+            UpdatedAtUtc = DateTimeOffset.UtcNow
+        };
+    }
+
+    private void QueueVaultSave(int debounceMs = 0)
+    {
+        if (IsVaultLocked || _disposed)
         {
             return;
         }
 
-        _store.SaveVault(_vault, IsMasterLockEnabled ? _activeMasterPassphrase : null);
+        var snapshot = CreateVaultSnapshot();
+        var passphrase = IsMasterLockEnabled ? _activeMasterPassphrase : null;
+
+        CancellationTokenSource? delayCts = null;
+        lock (_vaultSaveSync)
+        {
+            _pendingSaveSnapshot = snapshot;
+            _pendingSavePassphrase = passphrase;
+            _hasPendingSave = true;
+
+            _saveDebounceCts?.Cancel();
+            _saveDebounceCts?.Dispose();
+            _saveDebounceCts = null;
+
+            if (debounceMs <= 0)
+            {
+                ScheduleVaultSaveWorkerLocked();
+            }
+            else
+            {
+                delayCts = new CancellationTokenSource();
+                _saveDebounceCts = delayCts;
+            }
+        }
+
+        if (delayCts is not null)
+        {
+            var token = delayCts.Token;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(debounceMs, token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    lock (_vaultSaveSync)
+                    {
+                        if (_hasPendingSave)
+                        {
+                            ScheduleVaultSaveWorkerLocked();
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            });
+        }
+    }
+
+    private void ScheduleVaultSaveWorkerLocked()
+    {
+        _vaultSaveWorker = _vaultSaveWorker.ContinueWith(
+            _ => FlushVaultSaveQueueOnBackgroundThread(),
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
+    }
+
+    private void FlushVaultSaveQueueOnBackgroundThread()
+    {
+        while (true)
+        {
+            OtpVault? snapshot;
+            string? passphrase;
+
+            lock (_vaultSaveSync)
+            {
+                if (!_hasPendingSave || _pendingSaveSnapshot is null)
+                {
+                    return;
+                }
+
+                snapshot = _pendingSaveSnapshot;
+                passphrase = _pendingSavePassphrase;
+                _pendingSaveSnapshot = null;
+                _pendingSavePassphrase = null;
+                _hasPendingSave = false;
+            }
+
+            try
+            {
+                _store.SaveVault(snapshot, passphrase);
+            }
+            catch (Exception ex)
+            {
+                if (!_disposed)
+                {
+                    AddLog("ERROR", "Vault", $"Failed to save vault: {ex.Message}");
+                    ShowToast("Vault Save Error", ex.Message, ToastLevel.Error);
+                }
+            }
+        }
+    }
+
+    public void FlushPendingVaultSaveSync()
+    {
+        Task workerToWait;
+        lock (_vaultSaveSync)
+        {
+            _saveDebounceCts?.Cancel();
+            _saveDebounceCts?.Dispose();
+            _saveDebounceCts = null;
+
+            if (_hasPendingSave)
+            {
+                ScheduleVaultSaveWorkerLocked();
+            }
+
+            workerToWait = _vaultSaveWorker;
+        }
+
+        try
+        {
+            workerToWait.Wait(TimeSpan.FromSeconds(5));
+        }
+        catch
+        {
+            // Hindari crash saat shutdown/lock bila worker sudah mencatat error
+        }
     }
 
     private void OnAnimationPolicyChanged()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         Dispatcher.UIThread.Post(() =>
         {
-            _otpTimer.Interval = TimeSpan.FromMilliseconds(AppAnimationPolicy.ShouldAnimate() ? 100 : 1000);
+            if (!_disposed)
+            {
+                _otpTimer.Interval = TimeSpan.FromMilliseconds(AppAnimationPolicy.ShouldAnimate() ? 100 : 1000);
+            }
         });
     }
 
@@ -419,7 +610,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         // Countdown auto-clear clipboard
-        if (_lastCopiedOtp is not null && _clipboardClearAtUtc > DateTimeOffset.MinValue)
+        if (_lastCopiedSecret is not null && _clipboardClearAtUtc > DateTimeOffset.MinValue)
         {
             var remain = _clipboardClearAtUtc - now;
             if (remain <= TimeSpan.Zero)
@@ -429,7 +620,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             else
             {
                 var secs = (int)Math.Ceiling(remain.TotalSeconds);
-                ClipboardStatusText = $"Clipboard clears in {secs}s";
+                ClipboardStatusText = $"Clears {secs}s";
                 HasClipboardCountdown = true;
             }
         }
@@ -455,10 +646,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void ScheduleClipboardAutoClear(string copiedSecret, string label)
+    {
+        var clearSeconds = _settings.AutoClearClipboardSeconds;
+        if (clearSeconds <= 0)
+        {
+            return;
+        }
+
+        _lastCopiedSecret = copiedSecret;
+        _lastCopiedLabel = label;
+        _clipboardClearAtUtc = DateTimeOffset.UtcNow.AddSeconds(clearSeconds);
+        ClipboardStatusText = $"Clears {clearSeconds}s";
+        HasClipboardCountdown = true;
+    }
+
     private async Task ClearClipboardIfMatchesAsync()
     {
-        var expected = _lastCopiedOtp;
-        _lastCopiedOtp = null;
+        var expected = _lastCopiedSecret;
+        var label = _lastCopiedLabel;
+        _lastCopiedSecret = null;
         _clipboardClearAtUtc = DateTimeOffset.MinValue;
         ClipboardStatusText = string.Empty;
         HasClipboardCountdown = false;
@@ -476,10 +683,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 current = await GetClipboardTextAsync();
             }
 
-            if (current is null || string.Equals(current.Trim(), expected, StringComparison.Ordinal))
+            if (current is null || string.Equals(current.Trim(), expected.Trim(), StringComparison.Ordinal))
             {
                 await SetClipboardTextAsync(string.Empty);
-                AddLog("INFO", "Security", "Auto-cleared copied OTP code from clipboard.");
+                AddLog("INFO", "Security", $"Auto-cleared copied {label} from clipboard.");
             }
         }
         catch
@@ -495,7 +702,100 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsSettingsTabActive));
     }
 
-    partial void OnSearchQueryChanged(string value) => ApplyFiltersAndSort();
+    partial void OnSearchQueryChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasSearchQuery));
+        ApplyFiltersAndSort();
+    }
+
+    [RelayCommand]
+    private void ClearSearch() => SearchQuery = string.Empty;
+
+    partial void OnIsVaultLockedChanged(bool value) => OnPropertyChanged(nameof(CanUseWorkspaceControls));
+
+    partial void OnIsAccountEditorOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(HasAnyModalOpen));
+        OnPropertyChanged(nameof(CanUseWorkspaceControls));
+    }
+
+    partial void OnIsQrModalOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(HasAnyModalOpen));
+        OnPropertyChanged(nameof(CanUseWorkspaceControls));
+    }
+
+    partial void OnIsDeleteConfirmOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(HasAnyModalOpen));
+        OnPropertyChanged(nameof(CanUseWorkspaceControls));
+    }
+
+    partial void OnIsAboutModalOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(HasAnyModalOpen));
+        OnPropertyChanged(nameof(CanUseWorkspaceControls));
+    }
+
+    partial void OnIsCheckingUpdateChanged(bool value) => OnPropertyChanged(nameof(CanCheckForUpdates));
+
+    partial void OnIsDownloadingUpdateChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanCheckForUpdates));
+        OnPropertyChanged(nameof(CanInstallUpdate));
+    }
+
+    partial void OnIsUpdateAvailableChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanInstallUpdate));
+        OnPropertyChanged(nameof(ShowOpenReleaseFallbackButton));
+    }
+
+    partial void OnHasUpdateDownloadAssetChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanInstallUpdate));
+        OnPropertyChanged(nameof(ShowOpenReleaseFallbackButton));
+    }
+
+    partial void OnEditorChanged(AccountEditorState? oldValue, AccountEditorState newValue)
+    {
+        if (oldValue is not null)
+        {
+            oldValue.PropertyChanged -= OnEditorPropertyChanged;
+        }
+
+        AttachEditorHandlers(newValue);
+        UpdateSelectedAccentOption(newValue.AccentHex);
+    }
+
+    private void AttachEditorHandlers(AccountEditorState editor)
+    {
+        editor.PropertyChanged -= OnEditorPropertyChanged;
+        editor.PropertyChanged += OnEditorPropertyChanged;
+    }
+
+    private void OnEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(AccountEditorState.Issuer) or nameof(AccountEditorState.WebsiteDomain))
+        {
+            if (!Editor.HasCustomIcon)
+            {
+                Editor.PreviewIconBitmap = ResolveCachedEditorFavicon();
+            }
+        }
+        else if (e.PropertyName == nameof(AccountEditorState.AccentHex))
+        {
+            UpdateSelectedAccentOption(Editor.AccentHex);
+        }
+    }
+
+    private void UpdateSelectedAccentOption(string? hex)
+    {
+        foreach (var opt in AccentOptions)
+        {
+            opt.IsSelected = string.Equals(opt.Hex, hex, StringComparison.OrdinalIgnoreCase);
+        }
+    }
 
     partial void OnSelectedSortIndexChanged(int value)
     {
@@ -530,7 +830,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         PersistSettings();
         if (!_isLoadingSettings && !IsVaultLocked)
         {
-            _ = LoadIconsForAccountsAsync(forceRefresh: false);
+            RunBackgroundSafe(() => LoadIconsForAccountsAsync(forceRefresh: false), "Icons");
         }
     }
 
@@ -541,22 +841,48 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnForceSmoothAnimationsChanged(bool value)
     {
-        if (value && ReducedMotion)
+        if (_isUpdatingMotionFlags)
         {
-            ReducedMotion = false;
+            return;
         }
-        AppAnimationPolicy.Apply(ForceSmoothAnimations, ReducedMotion);
-        PersistSettings();
+
+        _isUpdatingMotionFlags = true;
+        try
+        {
+            if (value && ReducedMotion)
+            {
+                ReducedMotion = false;
+            }
+            AppAnimationPolicy.Apply(ForceSmoothAnimations, ReducedMotion);
+            PersistSettings();
+        }
+        finally
+        {
+            _isUpdatingMotionFlags = false;
+        }
     }
 
     partial void OnReducedMotionChanged(bool value)
     {
-        if (value && ForceSmoothAnimations)
+        if (_isUpdatingMotionFlags)
         {
-            ForceSmoothAnimations = false;
+            return;
         }
-        AppAnimationPolicy.Apply(ForceSmoothAnimations, ReducedMotion);
-        PersistSettings();
+
+        _isUpdatingMotionFlags = true;
+        try
+        {
+            if (value && ForceSmoothAnimations)
+            {
+                ForceSmoothAnimations = false;
+            }
+            AppAnimationPolicy.Apply(ForceSmoothAnimations, ReducedMotion);
+            PersistSettings();
+        }
+        finally
+        {
+            _isUpdatingMotionFlags = false;
+        }
     }
 
     partial void OnIsMasterLockEnabledChanged(bool value)
@@ -577,7 +903,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ApplyFiltersAndSort();
         UpdateFaviconCacheSummary();
         OnPropertyChanged(nameof(TotalAccountCount));
-        _ = LoadIconsForAccountsAsync(forceRefresh: false);
+        RunBackgroundSafe(() => LoadIconsForAccountsAsync(forceRefresh: false), "Icons");
     }
 
     private void RebuildGroupFilters()
@@ -624,6 +950,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 Count = count,
                 IsSelected = string.Equals(SelectedGroupKey, group, StringComparison.OrdinalIgnoreCase)
             });
+        }
+
+        // Pastikan SelectedGroupKey selalu valid; bila grup sebelumnya sudah hilang, kembali ke All Accounts
+        if (!GroupFilters.Any(g => g.IsSelected))
+        {
+            SelectedGroupKey = "__ALL__";
+            if (GroupFilters.Count > 0)
+            {
+                GroupFilters[0].IsSelected = true;
+            }
         }
     }
 
@@ -766,24 +1102,46 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // Pastikan seluruh penyimpanan tertunda selesai sebelum passphrase dibersihkan dari memori
+        FlushPendingVaultSaveSync();
+
         _activeMasterPassphrase = null;
         _iconLoadCts?.Cancel();
         _vault = new OtpVault();
         _allAccountVms.Clear();
         FilteredAccounts.Clear();
-        IsAccountEditorOpen = false;
-        IsQrModalOpen = false;
+        GroupFilters.Clear();
+
+        // Bersihkan seluruh modal & data sensitif di memori
+        CloseAccountEditorModal();
+        Editor = new AccountEditorState();
+        CloseQrModal();
+        PendingDeleteAccount = null;
         IsDeleteConfirmOpen = false;
-        IsVaultLocked = true;
+        IsAboutModalOpen = false;
+
+        ImportUriInput = string.Empty;
+        CurrentMasterPassInput = string.Empty;
+        NewMasterPassInput = string.Empty;
+        ConfirmMasterPassInput = string.Empty;
+        BackupPassphrase = string.Empty;
+        RestorePassphrase = string.Empty;
         UnlockPassphrase = string.Empty;
         UnlockError = string.Empty;
-        AddLog("INFO", "Security", "Vault locked manually.");
+
+        OnPropertyChanged(nameof(TotalAccountCount));
+        OnPropertyChanged(nameof(HasNoFilteredAccounts));
+        OnPropertyChanged(nameof(EmptyStateTitle));
+        OnPropertyChanged(nameof(EmptyStateSubtitle));
+
+        IsVaultLocked = true;
+        AddLog("INFO", "Security", "Vault locked; cleared sensitive secrets from memory.");
     }
 
     [RelayCommand]
-    private void ApplyMasterPassphrase()
+    private async Task ApplyMasterPassphraseAsync()
     {
-        if (IsVaultLocked)
+        if (IsVaultLocked || IsUpdatingMasterLock)
         {
             return;
         }
@@ -806,11 +1164,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        IsUpdatingMasterLock = true;
         try
         {
-            _activeMasterPassphrase = NewMasterPassInput;
+            FlushPendingVaultSaveSync();
+            var newPassphrase = NewMasterPassInput;
+            var snapshot = CreateVaultSnapshot();
+            await Task.Run(() => _store.SaveVault(snapshot, newPassphrase));
+
+            _activeMasterPassphrase = newPassphrase;
             IsMasterLockEnabled = true;
-            PersistVault();
             PersistSettings();
 
             CurrentMasterPassInput = string.Empty;
@@ -825,12 +1188,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             AddLog("ERROR", "Security", $"Failed to enable master lock: {ex.Message}");
             ShowToast("Encryption Error", ex.Message, ToastLevel.Error);
         }
+        finally
+        {
+            IsUpdatingMasterLock = false;
+        }
     }
 
     [RelayCommand]
-    private void RemoveMasterPassphrase()
+    private async Task RemoveMasterPassphraseAsync()
     {
-        if (!IsMasterLockEnabled || IsVaultLocked)
+        if (!IsMasterLockEnabled || IsVaultLocked || IsUpdatingMasterLock)
         {
             return;
         }
@@ -841,11 +1208,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        IsUpdatingMasterLock = true;
         try
         {
+            FlushPendingVaultSaveSync();
+            var snapshot = CreateVaultSnapshot();
+            await Task.Run(() => _store.SaveVault(snapshot, null));
+
             _activeMasterPassphrase = null;
             IsMasterLockEnabled = false;
-            PersistVault();
             PersistSettings();
             CurrentMasterPassInput = string.Empty;
             NewMasterPassInput = string.Empty;
@@ -858,6 +1229,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             AddLog("ERROR", "Security", $"Failed to disable master lock: {ex.Message}");
             ShowToast("Error", ex.Message, ToastLevel.Error);
+        }
+        finally
+        {
+            IsUpdatingMasterLock = false;
         }
     }
 
@@ -885,16 +1260,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             item.IsCopied = true;
-            PersistVault();
+            QueueVaultSave(debounceMs: 500);
 
-            var clearSeconds = _settings.AutoClearClipboardSeconds;
-            if (clearSeconds > 0)
+            if (SelectedSortIndex == (int)AccountSortMode.RecentlyUsed)
             {
-                _lastCopiedOtp = item.RawCode;
-                _clipboardClearAtUtc = DateTimeOffset.UtcNow.AddSeconds(clearSeconds);
-                ClipboardStatusText = $"Clipboard clears in {clearSeconds}s";
-                HasClipboardCountdown = true;
+                ApplyFiltersAndSort();
             }
+
+            ScheduleClipboardAutoClear(item.RawCode, "OTP code");
 
             ShowToast("Code Copied", $"{item.Issuer}: copied to clipboard.", ToastLevel.Success);
             AddLog("INFO", "Vault", $"Copied OTP code for '{item.Issuer}'.");
@@ -950,7 +1323,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         item.Model.Counter += 1;
         item.Model.UpdatedAtUtc = DateTimeOffset.UtcNow;
         item.RefreshCode(DateTimeOffset.UtcNow);
-        PersistVault();
+        QueueVaultSave();
         AddLog("INFO", "HOTP", $"Advanced counter for '{item.Issuer}' to #{item.Model.Counter}.");
         ShowToast("HOTP Counter Advanced", $"{item.Issuer} moved to counter #{item.Model.Counter}.", ToastLevel.Info);
     }
@@ -965,7 +1338,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         item.Model.IsPinned = !item.Model.IsPinned;
         item.Model.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        PersistVault();
+        QueueVaultSave();
         RebuildGroupFilters();
         ApplyFiltersAndSort();
     }
@@ -1009,7 +1382,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 OtpAlgorithm.Sha512 => 2,
                 _ => 0
             },
-            DigitsIndex = m.Digits == 8 ? 1 : 0,
+            DigitsIndex = AccountEditorState.DigitsToIndex(m.Digits),
             PeriodText = m.Period.ToString(),
             CounterText = m.Counter.ToString(),
             Group = string.IsNullOrWhiteSpace(m.Group) ? "General" : m.Group,
@@ -1053,22 +1426,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            Bitmap? preview = null;
-            try
+            if (!TryCreateAvaloniaBitmap(bytes, out var preview) || preview is null)
             {
-                using var ms = new MemoryStream(bytes);
-                preview = new Bitmap(ms);
-            }
-            catch
-            {
-                // Fallback konversi lewat System.Drawing (mis. .ico)
-                using var iconMs = new MemoryStream(bytes);
-                using var ico = new System.Drawing.Icon(iconMs);
-                using var gdiBmp = ico.ToBitmap();
-                using var pngMs = new MemoryStream();
-                gdiBmp.Save(pngMs, System.Drawing.Imaging.ImageFormat.Png);
-                pngMs.Position = 0;
-                preview = new Bitmap(pngMs);
+                Editor.ValidationError = "Selected file could not be decoded as a valid image.";
+                return;
             }
 
             DisposeEditorPendingPreview();
@@ -1106,9 +1467,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return null;
         }
 
-        if (_bitmapCache.TryGetValue($"domain:{domain}", out var cached))
+        var cacheKey = $"domain:{domain}";
+        if (_bitmapCache.TryGetValue(cacheKey, out var cached))
         {
             return cached;
+        }
+
+        var diskBytes = _faviconService.TryLoadCachedFaviconBytes(domain);
+        if (diskBytes is not null && TryCreateAvaloniaBitmap(diskBytes, out var diskBmp) && diskBmp is not null)
+        {
+            SetCachedBitmap(cacheKey, diskBmp);
+            return diskBmp;
         }
 
         return null;
@@ -1160,7 +1529,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 OtpAlgorithm.Sha512 => 2,
                 _ => 0
             };
-            Editor.DigitsIndex = parsed.Digits == 8 ? 1 : 0;
+            Editor.DigitsIndex = AccountEditorState.DigitsToIndex(parsed.Digits);
             Editor.PeriodText = parsed.Period.ToString();
             Editor.CounterText = parsed.Counter.ToString();
             Editor.AccentHex = parsed.AccentHex;
@@ -1200,7 +1569,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             2 => OtpAlgorithm.Sha512,
             _ => OtpAlgorithm.Sha1
         };
-        var digits = Editor.DigitsIndex == 1 ? 8 : 6;
+        var digits = AccountEditorState.IndexToDigits(Editor.DigitsIndex);
 
         if (!int.TryParse(Editor.PeriodText, out var period) || period < 5 || period > 300)
         {
@@ -1323,7 +1692,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         DisposeEditorPendingPreview();
-        PersistVault();
+        QueueVaultSave();
         RebuildAccountViewModels();
         IsAccountEditorOpen = false;
         ActiveTabIndex = 0;
@@ -1365,7 +1734,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _faviconService.DeleteCustomIcon(target.CustomIconFileName);
             EvictCachedBitmap($"custom:{target.CustomIconFileName}");
         }
-        PersistVault();
+        QueueVaultSave();
         RebuildAccountViewModels();
 
         AddLog("WARN", "Vault", $"Deleted account '{target.DisplayTitle}'.");
@@ -1385,6 +1754,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        ResetQrMigrationBatches();
         var uri = OtpAuthUriParser.BuildUri(item.Model);
         OpenQrModal(item.Issuer, item.HasSubtitle ? item.Subtitle : item.TypeBadge, uri);
     }
@@ -1398,14 +1768,73 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var batch = _vault.Accounts.Take(10).ToList();
-        var uri = GoogleMigrationParser.EncodeMigrationUri(batch);
-        var subtitle = _vault.Accounts.Count > 10
-            ? $"First 10 of {_vault.Accounts.Count} accounts (Google Authenticator format)"
+        var batches = GoogleMigrationParser.EncodeMigrationBatches(_vault.Accounts, maxPerBatch: 10);
+        if (batches.Count == 0)
+        {
+            ShowToast("Export Failed", "No valid Base32 accounts found to export.", ToastLevel.Warning);
+            return;
+        }
+
+        _qrMigrationBatches = batches;
+        _qrMigrationBatchIndex = 0;
+        ShowCurrentMigrationBatch();
+        AddLog("INFO", "Export", $"Generated Google Authenticator migration QR ({_vault.Accounts.Count} account(s), {batches.Count} batch(es)).");
+    }
+
+    [RelayCommand]
+    private void PreviousQrBatch()
+    {
+        if (_qrMigrationBatches is null || _qrMigrationBatchIndex <= 0)
+        {
+            return;
+        }
+
+        _qrMigrationBatchIndex--;
+        ShowCurrentMigrationBatch();
+    }
+
+    [RelayCommand]
+    private void NextQrBatch()
+    {
+        if (_qrMigrationBatches is null || _qrMigrationBatchIndex >= _qrMigrationBatches.Count - 1)
+        {
+            return;
+        }
+
+        _qrMigrationBatchIndex++;
+        ShowCurrentMigrationBatch();
+    }
+
+    private void ShowCurrentMigrationBatch()
+    {
+        if (_qrMigrationBatches is null || _qrMigrationBatches.Count == 0)
+        {
+            return;
+        }
+
+        var batch = _qrMigrationBatches[_qrMigrationBatchIndex];
+        HasMultipleQrBatches = batch.BatchCount > 1;
+        CanGoPreviousQrBatch = batch.BatchIndex > 0;
+        CanGoNextQrBatch = batch.BatchIndex < batch.BatchCount - 1;
+
+        var lastAccNum = batch.FirstAccountNumber + batch.Count - 1;
+        QrBatchPageText = $"Batch {batch.BatchIndex + 1} / {batch.BatchCount}";
+
+        var subtitle = batch.BatchCount > 1
+            ? $"Accounts {batch.FirstAccountNumber}–{lastAccNum} of {batch.TotalAccounts} (scan each batch in order)"
             : $"{batch.Count} account(s) in Google Authenticator migration format";
 
-        OpenQrModal("Google Migration Export", subtitle, uri);
-        AddLog("INFO", "Export", $"Generated Google Authenticator migration QR for {batch.Count} account(s).");
+        OpenQrModal("Google Migration Export", subtitle, batch.Uri);
+    }
+
+    private void ResetQrMigrationBatches()
+    {
+        _qrMigrationBatches = null;
+        _qrMigrationBatchIndex = 0;
+        HasMultipleQrBatches = false;
+        QrBatchPageText = string.Empty;
+        CanGoPreviousQrBatch = false;
+        CanGoNextQrBatch = false;
     }
 
     private void OpenQrModal(string title, string subtitle, string payloadUri)
@@ -1437,6 +1866,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _currentQrPngBytes = null;
         QrModalBitmap?.Dispose();
         QrModalBitmap = null;
+        ResetQrMigrationBatches();
     }
 
     [RelayCommand]
@@ -1447,7 +1877,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        await SetClipboardTextAsync(QrModalPayloadUri);
+        var payload = QrModalPayloadUri;
+        await SetClipboardTextAsync(payload);
+        ScheduleClipboardAutoClear(payload, "export URI");
         ShowToast("URI Copied", "Copied otpauth URI to clipboard. Keep it private!", ToastLevel.Warning);
         AddLog("WARN", "Export", $"Copied export URI for '{QrModalTitle}' to clipboard.");
     }
@@ -1613,8 +2045,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             if (ClipboardImageHelper.TryGetClipboardImageBytes(out var pngBytes))
             {
-                if (QrCodeService.TryDecodeFromImageBytes(pngBytes, out var decoded, out var err) &&
-                    !string.IsNullOrWhiteSpace(decoded))
+                var (decodedOk, decoded, err) = await Task.Run(() =>
+                {
+                    var ok = QrCodeService.TryDecodeFromImageBytes(pngBytes, out var payload, out var error);
+                    return (ok, payload, error);
+                });
+
+                if (decodedOk && !string.IsNullOrWhiteSpace(decoded))
                 {
                     ImportDecodedPayload(decoded, "Clipboard QR Image");
                     return;
@@ -1661,22 +2098,27 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var decodedOk = QrCodeService.TryDecodeFromFile(path, out var decoded, out var err);
-        if (!decodedOk)
+        var (decodedOk, decoded, err) = await Task.Run(() =>
         {
-            // Fallback lewat Avalonia/Skia Bitmap agar format modern (.webp, dsb.) ikut didukung
-            try
+            var ok = QrCodeService.TryDecodeFromFile(path, out var payload, out var error);
+            if (!ok)
             {
-                using var skiaBmp = new Bitmap(path);
-                using var ms = new MemoryStream();
-                skiaBmp.Save(ms);
-                decodedOk = QrCodeService.TryDecodeFromImageBytes(ms.ToArray(), out decoded, out err);
+                // Fallback lewat Avalonia/Skia Bitmap agar format modern (.webp, dsb.) ikut didukung
+                try
+                {
+                    using var skiaBmp = new Bitmap(path);
+                    using var ms = new MemoryStream();
+                    skiaBmp.Save(ms);
+                    ok = QrCodeService.TryDecodeFromImageBytes(ms.ToArray(), out payload, out error);
+                }
+                catch
+                {
+                    // Pertahankan pesan error awal
+                }
             }
-            catch
-            {
-                // Pertahankan pesan error awal
-            }
-        }
+
+            return (ok, payload, error);
+        });
 
         if (decodedOk && !string.IsNullOrWhiteSpace(decoded))
         {
@@ -1756,7 +2198,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (addedCount > 0)
         {
-            PersistVault();
+            QueueVaultSave();
             RebuildAccountViewModels();
             ActiveTabIndex = 0;
             var dupNote = skippedDuplicates > 0 ? $" ({skippedDuplicates} duplicate skipped)" : string.Empty;
@@ -1779,10 +2221,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private bool AddImportedAccountIfUnique(OtpAccount candidate)
     {
+        var normalizedSecret = Base32Codec.Normalize(candidate.SecretBase32);
+        candidate.SecretBase32 = normalizedSecret;
+
         var exists = _vault.Accounts.Any(a =>
-            string.Equals(a.SecretBase32, candidate.SecretBase32, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(a.Issuer, candidate.Issuer, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(a.AccountName, candidate.AccountName, StringComparison.OrdinalIgnoreCase));
+            string.Equals(Base32Codec.Normalize(a.SecretBase32), normalizedSecret, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(a.Issuer.Trim(), candidate.Issuer.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(a.AccountName.Trim(), candidate.AccountName.Trim(), StringComparison.OrdinalIgnoreCase));
 
         if (exists)
         {
@@ -1873,7 +2318,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 added = restored.Accounts.Count;
             }
 
-            PersistVault();
+            QueueVaultSave();
             RebuildAccountViewModels();
             RestorePassphrase = string.Empty;
             ActiveTabIndex = 0;
@@ -1917,11 +2362,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             var result = await _updater.CheckForUpdateAsync(AppVersion);
             _latestUpdateResult = result;
+            var hasVerifiedAsset = !string.IsNullOrWhiteSpace(result.DownloadUrl) &&
+                                   !string.IsNullOrWhiteSpace(result.Sha256Url);
+            HasUpdateDownloadAsset = result.IsUpdateAvailable && hasVerifiedAsset;
             IsUpdateAvailable = result.IsUpdateAvailable;
             LatestVersionText = $"v{result.LatestVersion}";
-            UpdateStatusText = result.StatusMessage;
+            UpdateStatusText = result.IsUpdateAvailable && !hasVerifiedAsset
+                ? $"Update v{result.LatestVersion} found, but release assets (AuthZ.exe + .sha256) are not attached yet."
+                : result.StatusMessage;
+            OnPropertyChanged(nameof(LatestReleaseUrl));
 
-            AddLog("INFO", "Updater", result.StatusMessage);
+            AddLog("INFO", "Updater", UpdateStatusText);
 
             if (result.IsUpdateAvailable)
             {
@@ -1941,13 +2392,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task DownloadAndInstallUpdateAsync()
     {
-        if (_latestUpdateResult is null || !_latestUpdateResult.IsUpdateAvailable || IsDownloadingUpdate)
+        if (_latestUpdateResult is null || !_latestUpdateResult.IsUpdateAvailable || !HasUpdateDownloadAsset || IsDownloadingUpdate)
         {
             return;
         }
 
         var currentExe = Environment.ProcessPath;
-        if (string.IsNullOrWhiteSpace(currentExe) || !currentExe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        if (!PortableUpdaterService.IsValidSelfUpdateTarget(currentExe))
         {
             ShowToast("Cannot Self-Update", "Portable self-update is only supported from the published AuthZ.exe.", ToastLevel.Warning);
             return;
@@ -1964,8 +2415,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             UpdateStatusText = "Verified! Restarting to apply update...";
             AddLog("INFO", "Updater", $"Verified update v{_latestUpdateResult.LatestVersion}; launching swap helper.");
 
+            FlushPendingVaultSaveSync();
             Program.InstanceGuard?.ReleaseForRestart();
-            _updater.LaunchSwapHelperAndPrepareRestart(staged, currentExe);
+            _updater.LaunchSwapHelperAndPrepareRestart(staged, currentExe!);
             RequestAppShutdown?.Invoke();
         }
         catch (Exception ex)
@@ -2279,6 +2731,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch
         {
+            // Fallback untuk berkas .ico (baik BMP-in-ICO maupun PNG-in-ICO) karena Skia tidak mendekode .ico secara native
+            if (FaviconService.IsIcoPayload(bytes) && FaviconService.TryConvertIcoToPngBytes(bytes, out var pngBytes))
+            {
+                try
+                {
+                    using var pngMs = new MemoryStream(pngBytes);
+                    bitmap = new Bitmap(pngMs);
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+
             return false;
         }
     }
@@ -2307,8 +2774,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var entry = new LogEntry(DateTimeOffset.Now, level, category, safe);
         _store.AppendLog(entry);
 
+        if (_disposed)
+        {
+            return;
+        }
+
         Dispatcher.UIThread.Post(() =>
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             LogEntries.Add(entry);
             while (LogEntries.Count > 400)
             {
@@ -2321,6 +2798,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void ShowToast(string title, string message, ToastLevel level = ToastLevel.Info)
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         var (icon, colorHex) = level switch
         {
             ToastLevel.Success => ("checkmark-circle-02", "#3fb950"),
@@ -2334,11 +2816,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             Title = title,
             Message = _redactor.Redact(message),
             IconName = icon,
-            AccentBrush = new SolidColorBrush(Color.Parse(colorHex))
+            AccentBrush = CachedBrushes.FromHex(colorHex)
         };
 
         Dispatcher.UIThread.Post(() =>
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             Toasts.Add(toast);
             while (Toasts.Count > 4)
             {
@@ -2348,8 +2835,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _ = Task.Run(async () =>
         {
-            await Task.Delay(3800);
-            Dispatcher.UIThread.Post(() => Toasts.Remove(toast));
+            await Task.Delay(3800).ConfigureAwait(false);
+            if (_disposed)
+            {
+                return;
+            }
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_disposed)
+                {
+                    Toasts.Remove(toast);
+                }
+            });
         });
     }
 
@@ -2369,7 +2867,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        FlushPendingVaultSaveSync();
         _disposed = true;
+        Editor.PropertyChanged -= OnEditorPropertyChanged;
         _iconLoadCts?.Cancel();
         _iconLoadCts?.Dispose();
         _copyIndicatorCts?.Cancel();
